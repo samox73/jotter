@@ -24,6 +24,9 @@ pub enum Event {
     /// Launch `launch` found no kernelspec named `wanted`; `kernels` are the
     /// installed ones as (name, language), for the user to pick from.
     NotFound { launch: u64, wanted: String, kernels: Vec<(String, String)> },
+    /// `Kernel::list` finished: the installed kernels as (name, language),
+    /// and the name `:kernel` was given, if any.
+    Kernels { wanted: Option<String>, kernels: Vec<(String, String)> },
     /// nbformat-shaped output object for the cell that sent `parent`.
     Output { parent: String, output: Value },
     /// `execute_input` arrived: the kernel assigned an execution count.
@@ -121,6 +124,17 @@ async fn kernelspecs(notebook_dir: &std::path::Path) -> Vec<jupyter_zmq_client::
     }
     all.extend(jupyter_zmq_client::list_kernelspecs_with_jupyter_paths().await);
     all
+}
+
+/// The kernels in `specs` as (name, language), each name once.
+fn names(specs: Vec<jupyter_zmq_client::KernelspecDir>) -> Vec<(String, String)> {
+    let mut kernels: Vec<(String, String)> = Vec::new();
+    for s in specs {
+        if !kernels.iter().any(|(n, _)| *n == s.kernel_name) {
+            kernels.push((s.kernel_name, s.kernelspec.language));
+        }
+    }
+    kernels
 }
 
 /// Start the kernel process. Its stderr is drained and its exit watched:
@@ -431,6 +445,17 @@ fn pump_control(
 }
 
 impl Kernel {
+    /// `:kernel [wanted]`: every installed kernel, reported as `Event::Kernels`.
+    pub async fn list(
+        wanted: Option<String>,
+        notebook_dir: PathBuf,
+        tx: mpsc::UnboundedSender<Event>,
+    ) {
+        let notebook_dir = notebook_dir.canonicalize().unwrap_or(notebook_dir);
+        let kernels = names(kernelspecs(&notebook_dir).await);
+        let _ = tx.send(Event::Kernels { wanted, kernels });
+    }
+
     /// Resolve + launch a kernel and wire all channels. Run in the background;
     /// reports back as `Event::Ready` / `NotFound` / `LaunchFailed` on `tx`.
     pub async fn launch(
@@ -446,13 +471,7 @@ impl Kernel {
         let mut specs = kernelspecs(&notebook_dir).await;
         let Some(at) = specs.iter().position(|s| s.kernel_name == name) else {
             // no silent fallback to some other kernel: the user picks
-            let mut kernels: Vec<(String, String)> = Vec::new();
-            for s in specs {
-                if !kernels.iter().any(|(n, _)| *n == s.kernel_name) {
-                    kernels.push((s.kernel_name, s.kernelspec.language));
-                }
-            }
-            let _ = tx.send(Event::NotFound { launch, wanted: name, kernels });
+            let _ = tx.send(Event::NotFound { launch, wanted: name, kernels: names(specs) });
             return;
         };
         match Self::launch_inner(specs.swap_remove(at), &name, &notebook_dir, tx.clone()).await {

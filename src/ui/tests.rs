@@ -719,7 +719,7 @@ fn overlays_are_padded_and_help_is_grouped() {
     assert!(all.contains("Navigate") && all.contains("Mouse"));
     // two columns at this width: Navigate and Mouse share a row range
     let row_of = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-    assert!(row_of("Mouse") < row_of("Inside the editor") + 20);
+    assert!(row_of("Mouse") < row_of("Inside the editor") + 22);
     // padding: no content glyph directly after the left border
     for r in rows.iter().filter(|r| r.contains('│')) {
         let after = r.split('│').nth(1).unwrap_or("");

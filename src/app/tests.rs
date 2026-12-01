@@ -50,6 +50,71 @@ fn runs_during_startup_are_queued_and_dropped_on_launch_failure() {
     assert!(app.message.as_deref().unwrap().contains("1 queued run(s) dropped"));
 }
 
+#[tokio::test] // the switch spawns a launch
+async fn the_kernel_command_switches_the_notebooks_kernel() {
+    let mut app = one_cell_app("switch");
+    app.notebook.extra.insert(
+        "metadata".into(),
+        serde_json::json!({"kernelspec": {"name": "python3", "language": "python"},
+            "language_info": {"name": "python"}}),
+    );
+    let kernels = || vec![("python3".into(), "python".into()), ("ir".into(), "R".into())];
+    let enter = KeyEvent::new(KeyCode::Enter, KeyModifiers::NONE);
+
+    // :kernel: every installed kernel is offered, and Esc changes nothing
+    app.apply_kernel_event(Event::Kernels { wanted: None, kernels: kernels() });
+    assert_eq!(app.kernel_pick.as_ref().unwrap().shown(), ["python3", "ir"]);
+    app.on_key(KeyEvent::new(KeyCode::Esc, KeyModifiers::NONE));
+    assert!(app.kernel_pick.is_none() && !app.exec.kernel_starting && !app.dirty);
+    assert_eq!(app.exec.kernel_name, "python3");
+
+    // :kernel with a name that isn't installed asks too
+    app.apply_kernel_event(Event::Kernels { wanted: Some("irr".into()), kernels: kernels() });
+    assert!(app.kernel_pick.as_ref().unwrap().title.contains("'irr' not found"));
+    app.on_key(key('r'));
+    app.on_key(enter);
+    assert_eq!(app.exec.kernel_name, "ir");
+    assert!(app.kernel_pick.is_none() && app.exec.kernel_starting);
+    // nothing is written before the kernel is up
+    assert_eq!(app.notebook.extra["metadata"]["kernelspec"]["name"], "python3");
+
+    // :kernel NAME switches at once
+    app.apply_kernel_event(Event::Kernels { wanted: Some("python3".into()), kernels: kernels() });
+    assert_eq!(app.exec.kernel_name, "python3");
+    assert!(app.exec.adopt && app.kernel_pick.is_none());
+}
+
+/// `:kernel python3` on a notebook of another kernel, against the real one.
+#[tokio::test]
+#[ignore = "spawns a real python kernel (needs ipykernel)"]
+async fn the_switched_kernel_replaces_the_notebooks_kernelspec() {
+    let path = std::env::temp_dir().join(format!("jotter-adopt-{}.ipynb", std::process::id()));
+    let nb = serde_json::json!({
+        "cells": [],
+        "metadata": {"kernelspec": {"name": "ir", "display_name": "R", "language": "R"},
+            "language_info": {"name": "R"}},
+        "nbformat": 4, "nbformat_minor": 5
+    });
+    std::fs::write(&path, nb.to_string()).unwrap();
+    let (tx, mut rx) = mpsc::unbounded_channel();
+    let mut app = App::open(path.clone(), None, tx).unwrap();
+    std::fs::remove_file(&path).ok();
+    app.ex_command("kernel python3");
+    let deadline = tokio::time::Instant::now() + std::time::Duration::from_secs(60);
+    while app.notebook.extra["metadata"].get("language_info").is_none_or(|l| l["name"] == "R") {
+        let event = tokio::time::timeout_at(deadline, rx.recv()).await.expect("timed out");
+        if let Event::LaunchFailed { reason, .. } = event.as_ref().unwrap() {
+            panic!("{reason}");
+        }
+        app.apply_kernel_event(event.unwrap());
+    }
+    let meta = &app.notebook.extra["metadata"];
+    assert_eq!(meta["kernelspec"]["name"], "python3");
+    assert_eq!(meta["kernelspec"]["language"], "python");
+    assert_eq!(meta["language_info"]["name"], "python");
+    assert!(app.dirty && app.exec.kernel.is_some() && !app.exec.adopt);
+}
+
 #[tokio::test] // the pick spawns a launch
 async fn missing_kernel_asks_which_one_to_start_instead() {
     let mut app = one_cell_app("pick");
