@@ -323,8 +323,10 @@ impl App {
                     });
                 }
             }
+            Event::Installed(kernels) => self.exec.installed = kernels,
             Event::Kernels { wanted, kernels } => {
                 let kernels: Vec<String> = kernels.into_iter().map(|(n, _)| n).collect();
+                self.exec.installed.clone_from(&kernels);
                 match wanted {
                     Some(name) if kernels.contains(&name) => self.switch_kernel(name),
                     _ if kernels.is_empty() => {

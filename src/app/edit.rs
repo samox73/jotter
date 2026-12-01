@@ -51,7 +51,7 @@ impl App {
             && editor.mode() == ModeKind::Normal
             && key.code == KeyCode::Char(':')
         {
-            self.prompt = Some(Prompt { kind: PromptKind::Command, buf: String::new() });
+            self.prompt = Some(Prompt::new(PromptKind::Command, String::new()));
             return;
         }
         let outcome = match editor.input(key) {

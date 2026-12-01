@@ -194,6 +194,55 @@ pub fn char_offset(source: &str, (row, col): (usize, usize)) -> usize {
 pub struct Prompt {
     pub kind: PromptKind,
     pub buf: String,
+    /// Tab is cycling the `:` completions: the text they complete (`buf`
+    /// holds the chosen one) and which is chosen.
+    pub menu: Option<(String, usize)>,
+}
+
+impl Prompt {
+    fn new(kind: PromptKind, buf: String) -> Self {
+        Self { kind, buf, menu: None }
+    }
+
+    /// The text the `:` completions are for: what was typed, not what Tab
+    /// put in its place.
+    pub fn typed(&self) -> &str {
+        self.menu.as_ref().map_or(&self.buf, |(typed, _)| typed)
+    }
+}
+
+/// `:` commands offered as completions, with what they do.
+const COMMANDS: &[(&str, &str)] = &[
+    ("w", "save"),
+    ("w!", "save, even if changed on disk"),
+    ("wq", "save, then leave the cell or quit"),
+    ("x", "save, then leave the cell or quit"),
+    ("q", "leave the cell, or quit"),
+    ("q!", "discard the edit, or quit without saving"),
+    ("qa", "quit"),
+    ("saveas", "save as: saveas file"),
+    ("kernel", "switch kernel: pick one, or kernel name"),
+    ("delm", "delete marks: delm ab"),
+    ("delm!", "delete all marks"),
+];
+
+/// Completions of the `:` line `typed`, as (whole line, note): commands that
+/// start with it, or after `kernel ` the installed kernels containing the
+/// rest.
+pub fn cmd_completions(typed: &str, kernels: &[String]) -> Vec<(String, &'static str)> {
+    if let Some(name) = typed.strip_prefix("kernel ") {
+        let name = name.trim().to_lowercase();
+        return kernels
+            .iter()
+            .filter(|k| k.to_lowercase().contains(&name))
+            .map(|k| (format!("kernel {k}"), ""))
+            .collect();
+    }
+    COMMANDS
+        .iter()
+        .filter(|(c, _)| c.starts_with(typed))
+        .map(|(c, note)| (c.to_string(), *note))
+        .collect()
 }
 
 /// Things the main loop must do on our behalf (they need the terminal).
@@ -212,6 +261,8 @@ pub struct Exec {
     /// In-flight executions: msg_id -> cell index (remapped on cell ops).
     pub running: HashMap<String, usize>,
     kernel_name: String,
+    /// Names of the installed kernels, as of the last launch.
+    pub installed: Vec<String>,
     events_tx: mpsc::UnboundedSender<Event>,
     /// Current kernel launch (Ready/LaunchFailed of older launches are stale).
     launch: u64,
@@ -360,6 +411,7 @@ impl App {
                 launch: 0,
                 kernel_starting: false,
                 adopt: false,
+                installed: Vec::new(),
                 deferred: Vec::new(),
                 follow: false,
                 pending_clear: HashSet::new(),
