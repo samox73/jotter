@@ -27,7 +27,7 @@ mod overlays;
 mod tests;
 
 use block::{Wrapped, wrap_lines};
-pub use block::{flush_kitty_deletes, take_kitty_transmit};
+pub use block::{flush_kitty_deletes, take_kitty_transmit, tmux_wrap};
 pub use cache::{Rendered, is_latex_raw, notebook_language};
 pub use overlays::{COMPLETION_ROWS, HELP, scroll_window};
 use overlays::{

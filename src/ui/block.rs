@@ -49,14 +49,15 @@ pub fn take_kitty_transmit() -> bool {
     KITTY_TRANSMIT.swap(false, std::sync::atomic::Ordering::Relaxed)
 }
 
+/// `seq` wrapped for tmux passthrough when `tmux`: unwrapped, tmux reads a
+/// kitty APC as a title instead of forwarding it.
+pub fn tmux_wrap(seq: String, tmux: bool) -> String {
+    if tmux { format!("\x1bPtmux;{}\x1b\\", seq.replace('\x1b', "\x1b\x1b")) } else { seq }
+}
+
 impl Drop for KittyImage {
     fn drop(&mut self) {
-        let seq = format!("\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.id);
-        let seq = if self.tmux {
-            format!("\x1bPtmux;{}\x1b\\", seq.replace('\x1b', "\x1b\x1b"))
-        } else {
-            seq
-        };
+        let seq = tmux_wrap(format!("\x1b_Ga=d,d=I,i={},q=2\x1b\\", self.id), self.tmux);
         if let Ok(mut deletes) = KITTY_DELETES.lock() {
             deletes.push_str(&seq);
         }
