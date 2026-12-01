@@ -304,9 +304,14 @@ impl Rpc {
     fn spawn(user_config: bool) -> Result<Self> {
         // -i NONE -n: no shada/swap files, ever. With the user config,
         // g:jotter is set before init.lua/init.vim so they can opt out of
-        // UI-only plugins (`if vim.g.jotter then ... end`).
-        let init: &[&str] =
-            if user_config { &["--cmd", "let g:jotter = 1"] } else { &["-u", "NONE"] };
+        // UI-only plugins (`if vim.g.jotter then ... end`). -u NONE also
+        // skips nvim's default `filetype plugin indent on`; without it a
+        // cell's filetype loads no ftplugin (no commentstring for `gcc`).
+        let init: &[&str] = if user_config {
+            &["--cmd", "let g:jotter = 1"]
+        } else {
+            &["-u", "NONE", "--cmd", "filetype plugin indent on"]
+        };
         let mut child = Command::new("nvim")
             .args(["--embed", "--headless", "-i", "NONE", "-n"])
             .args(init)
@@ -444,7 +449,7 @@ impl NvimSession {
         // injection. Parsers stay usable on demand (textobjects, indent).
         setup += "lua vim.treesitter.start = function() end\n";
         if !user_config {
-            // no ftplugins without a config: Tab must still insert spaces
+            // not every ftplugin sets these: Tab must still insert spaces
             // (a literal \t is an IndentationError waiting to happen)
             setup += "set expandtab tabstop=4 shiftwidth=4 softtabstop=4\n";
         }
@@ -819,6 +824,18 @@ mod tests {
         std::thread::sleep(Duration::from_millis(800));
         c.feed("").expect("the session survived");
         assert_eq!((c.lines[0].as_str(), c.mode.as_str()), ("keep me", "n"));
+    }
+
+    /// Without the user config (-u NONE) the cell's filetype still loads its
+    /// ftplugin, so `gcc` has a commentstring.
+    /// `cargo test -- --ignored clean_nvim` (needs nvim >= 0.10 on PATH).
+    #[test]
+    #[ignore = "spawns a real nvim"]
+    fn clean_nvim_loads_ftplugins() {
+        let session = NvimSession::spawn(false).expect("spawn nvim");
+        let mut c = NvimCell::open(session, "ftplugin", "x = 1", "python").expect("open");
+        c.feed("gcc").unwrap();
+        assert_eq!(c.lines[0], "# x = 1");
     }
 
     /// M0 spike + M1/M2 exit criteria against a real nvim:
