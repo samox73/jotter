@@ -27,6 +27,9 @@ pub enum Event {
     /// `Kernel::list` finished: the installed kernels as (name, language),
     /// and the name `:kernel` was given, if any.
     Kernels { wanted: Option<String>, kernels: Vec<(String, String)> },
+    /// A launch looked the kernelspecs up: the installed kernels' names
+    /// (`:kernel` completion).
+    Installed(Vec<String>),
     /// nbformat-shaped output object for the cell that sent `parent`.
     Output { parent: String, output: Value },
     /// `execute_input` arrived: the kernel assigned an execution count.
@@ -127,11 +130,11 @@ async fn kernelspecs(notebook_dir: &std::path::Path) -> Vec<jupyter_zmq_client::
 }
 
 /// The kernels in `specs` as (name, language), each name once.
-fn names(specs: Vec<jupyter_zmq_client::KernelspecDir>) -> Vec<(String, String)> {
+fn names(specs: &[jupyter_zmq_client::KernelspecDir]) -> Vec<(String, String)> {
     let mut kernels: Vec<(String, String)> = Vec::new();
     for s in specs {
         if !kernels.iter().any(|(n, _)| *n == s.kernel_name) {
-            kernels.push((s.kernel_name, s.kernelspec.language));
+            kernels.push((s.kernel_name.clone(), s.kernelspec.language.clone()));
         }
     }
     kernels
@@ -452,7 +455,7 @@ impl Kernel {
         tx: mpsc::UnboundedSender<Event>,
     ) {
         let notebook_dir = notebook_dir.canonicalize().unwrap_or(notebook_dir);
-        let kernels = names(kernelspecs(&notebook_dir).await);
+        let kernels = names(&kernelspecs(&notebook_dir).await);
         let _ = tx.send(Event::Kernels { wanted, kernels });
     }
 
@@ -469,9 +472,11 @@ impl Kernel {
         // they do in jupyterlab.
         let notebook_dir = notebook_dir.canonicalize().unwrap_or(notebook_dir);
         let mut specs = kernelspecs(&notebook_dir).await;
+        let kernels = names(&specs);
+        let _ = tx.send(Event::Installed(kernels.iter().map(|(n, _)| n.clone()).collect()));
         let Some(at) = specs.iter().position(|s| s.kernel_name == name) else {
             // no silent fallback to some other kernel: the user picks
-            let _ = tx.send(Event::NotFound { launch, wanted: name, kernels: names(specs) });
+            let _ = tx.send(Event::NotFound { launch, wanted: name, kernels });
             return;
         };
         match Self::launch_inner(specs.swap_remove(at), &name, &notebook_dir, tx.clone()).await {

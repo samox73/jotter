@@ -658,11 +658,12 @@ fn paint_overlays(
     if let Some(p) = &app.prompt
         && p.kind == crate::app::PromptKind::Command
     {
-        draw_cmdline(frame, &p.buf);
+        let found = crate::app::cmd_completions(p.typed(), &app.exec.installed);
+        draw_cmdline(frame, &p.buf, &found, p.menu.as_ref().map(|m| m.1));
     } else if let Some(c) =
         app.editor.as_ref().and_then(|e| e.cmdline()).and_then(|c| c.strip_prefix(':'))
     {
-        draw_cmdline(frame, c); // nvim's own `:` line, same look
+        draw_cmdline(frame, c, &[], None); // nvim's own `:` line, same look
     }
     if let Some(side) = lay.side {
         draw_marks(frame, side, app, &lay.marks);
@@ -730,8 +731,9 @@ fn draw_marks(frame: &mut Frame, area: Rect, app: &App, marks: &[(usize, char)])
 }
 
 /// The `:` command line: a rounded box in the accent colour a quarter of
-/// the way down, titled and prompted like noice.nvim's cmdline popup.
-fn draw_cmdline(frame: &mut Frame, text: &str) {
+/// the way down, titled and prompted like noice.nvim's cmdline popup. Its
+/// completions `found` (line, note) hang below it, `chosen` highlighted.
+fn draw_cmdline(frame: &mut Frame, text: &str, found: &[(String, &str)], chosen: Option<usize>) {
     use ratatui::widgets::{Block, BorderType, Clear, Padding};
     let area = frame.area();
     let mut rect = centered(area, area.width.saturating_sub(6).clamp(26, 72), 3);
@@ -754,6 +756,39 @@ fn draw_cmdline(frame: &mut Frame, text: &str) {
         Paragraph::new(Line::from(vec![Span::styled("› ", accent), Span::raw(tail)])),
         inner,
     );
+    // the completions: as many rows as fit below, scrolled to the chosen one
+    let rows = found.len().min(8).min(area.bottom().saturating_sub(rect.bottom() + 2) as usize);
+    if rows == 0 {
+        return;
+    }
+    let menu = Rect { y: rect.bottom(), height: rows as u16 + 2, ..rect };
+    let block = Block::bordered()
+        .border_type(BorderType::Rounded)
+        .border_style(Style::new().fg(Color::DarkGray))
+        .padding(Padding::horizontal(1));
+    let inner = block.inner(menu);
+    let name_w = found.iter().map(|(c, _)| c.width()).max().unwrap_or(0);
+    let first = chosen.map_or(0, |c| (c + 1).saturating_sub(rows));
+    let lines: Vec<Line> = found
+        .iter()
+        .enumerate()
+        .skip(first)
+        .take(rows)
+        .map(|(i, (cmd, note))| {
+            let line = Line::from(vec![
+                Span::raw(format!("{cmd:name_w$}  ")),
+                Span::styled(*note, Style::new().fg(Color::DarkGray)),
+            ]);
+            if chosen == Some(i) {
+                line.style(Style::new().add_modifier(Modifier::REVERSED))
+            } else {
+                line
+            }
+        })
+        .collect();
+    frame.render_widget(Clear, menu);
+    frame.render_widget(block, menu);
+    frame.render_widget(Paragraph::new(lines), inner);
 }
 
 fn line_chars(line: &Line) -> usize {

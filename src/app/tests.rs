@@ -50,6 +50,51 @@ fn runs_during_startup_are_queued_and_dropped_on_launch_failure() {
     assert!(app.message.as_deref().unwrap().contains("1 queued run(s) dropped"));
 }
 
+#[test]
+fn tab_completes_the_command_line() {
+    let mut app = one_cell_app("cmdtab");
+    app.apply_kernel_event(Event::Installed(vec!["python3".into(), "ir".into(), "phy".into()]));
+    let buf = |app: &App| app.prompt.as_ref().unwrap().buf.clone();
+    let tab = KeyEvent::new(KeyCode::Tab, KeyModifiers::NONE);
+    let back = KeyEvent::new(KeyCode::BackTab, KeyModifiers::NONE);
+    app.on_key(key(':'));
+    app.on_key(key('w'));
+    // Tab walks the commands starting with what was typed, and wraps
+    let mut seen = Vec::new();
+    for _ in 0..4 {
+        app.on_key(tab);
+        seen.push(buf(&app));
+    }
+    assert_eq!(seen, ["w", "w!", "wq", "w"]);
+    app.on_key(back);
+    assert_eq!(buf(&app), "wq");
+    // typing goes on from the chosen one
+    app.on_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    app.on_key(KeyEvent::new(KeyCode::Backspace, KeyModifiers::NONE));
+    for c in "ke".chars() {
+        app.on_key(key(c));
+    }
+    app.on_key(tab);
+    assert_eq!(buf(&app), "kernel");
+    // after `kernel `: the installed kernels containing the rest
+    for c in " P".chars() {
+        app.on_key(key(c));
+    }
+    app.on_key(tab);
+    assert_eq!(buf(&app), "kernel python3");
+    app.on_key(tab);
+    assert_eq!(buf(&app), "kernel phy");
+    // nothing to complete: Tab changes nothing
+    app.on_key(key('x'));
+    app.on_key(tab);
+    assert_eq!(buf(&app), "kernel phyx");
+    // the search prompt has no completions
+    app.prompt = None;
+    app.on_key(key('/'));
+    app.on_key(tab);
+    assert_eq!(buf(&app), "");
+}
+
 #[tokio::test] // the switch spawns a launch
 async fn the_kernel_command_switches_the_notebooks_kernel() {
     let mut app = one_cell_app("switch");

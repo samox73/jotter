@@ -985,8 +985,11 @@ fn command_line_draws_as_a_titled_popup() {
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let mut app = crate::app::App::open(path.clone(), None, tx).unwrap();
     std::fs::remove_file(&path).ok();
-    app.prompt =
-        Some(crate::app::Prompt { kind: crate::app::PromptKind::Command, buf: "wq".into() });
+    app.prompt = Some(crate::app::Prompt {
+        kind: crate::app::PromptKind::Command,
+        buf: "wq".into(),
+        menu: None,
+    });
     app.rendered = Rendered::build(&app.notebook, None, Default::default());
     let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(60, 20)).unwrap();
     terminal.draw(|f| draw(f, &mut app)).unwrap();
@@ -995,6 +998,27 @@ fn command_line_draws_as_a_titled_popup() {
     assert!(rows[top].trim_start().starts_with('╭'));
     assert!(rows[top + 1].contains("│ › wq"), "{}", rows[top + 1]);
     assert!(!rows.last().unwrap().contains("wq"), "not echoed in the status line");
+    // its completions hang below, the chosen one's row reversed
+    assert!(rows[top + 4].contains("│ wq  save, then"), "{}", rows[top + 4]);
+    app.exec.installed = vec!["python3".into(), "ir".into()];
+    app.prompt = Some(crate::app::Prompt {
+        kind: crate::app::PromptKind::Command,
+        buf: "kernel ir".into(),
+        menu: Some(("kernel ".into(), 1)),
+    });
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    let rows = buffer_rows(&terminal);
+    assert!(rows[top + 1].contains("› kernel ir") && rows[top + 4].contains("kernel python3"));
+    let cell = &terminal.backend().buffer()
+        [(rows[top + 5].find("kernel ir").unwrap() as u16, top as u16 + 5)];
+    assert!(cell.modifier.contains(Modifier::REVERSED), "{}", rows[top + 5]);
+    // nothing completes: no box
+    app.prompt.as_mut().unwrap().menu = Some(("nope".into(), 0));
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    assert!(
+        buffer_rows(&terminal)[top + 3].trim().is_empty()
+            || !buffer_rows(&terminal)[top + 3].contains('╭')
+    );
 }
 
 #[test]

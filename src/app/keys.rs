@@ -198,14 +198,43 @@ impl App {
         let Some(prompt) = &mut self.prompt else {
             return;
         };
+        let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+        // Tab and the arrows walk the `:` completions, as in vim's wildmenu:
+        // the chosen one replaces the line
+        let step = match key.code {
+            _ if prompt.kind != PromptKind::Command => None,
+            KeyCode::Tab | KeyCode::Down => Some(1),
+            KeyCode::BackTab | KeyCode::Up => Some(-1),
+            KeyCode::Char('n') if ctrl => Some(1),
+            KeyCode::Char('p') if ctrl => Some(-1),
+            _ => None,
+        };
+        if let Some(step) = step {
+            let found = cmd_completions(prompt.typed(), &self.exec.installed);
+            if !found.is_empty() {
+                let n = found.len() as isize;
+                // the first Tab takes the first, the first Shift+Tab the last
+                let from =
+                    prompt.menu.as_ref().map_or(if step > 0 { -1 } else { 0 }, |m| m.1 as isize);
+                let at = (from + step).rem_euclid(n) as usize;
+                let typed = prompt.typed().to_string();
+                prompt.buf = found[at].0.clone();
+                prompt.menu = Some((typed, at));
+            }
+            return;
+        }
         match key.code {
             KeyCode::Esc => self.prompt = None,
             // like vim: backspace on an empty line closes it
             KeyCode::Backspace if prompt.buf.is_empty() => self.prompt = None,
             KeyCode::Backspace => {
                 prompt.buf.pop();
+                prompt.menu = None;
             }
-            KeyCode::Char(c) => prompt.buf.push(c),
+            KeyCode::Char(c) => {
+                prompt.buf.push(c);
+                prompt.menu = None;
+            }
             KeyCode::Enter => {
                 let (kind, buf) = (prompt.kind, prompt.buf.clone());
                 match kind {
@@ -444,7 +473,7 @@ impl App {
             (None, code) => match code {
                 KeyCode::Char('q') => self.quit(),
                 KeyCode::Char(':') => {
-                    self.prompt = Some(Prompt { kind: PromptKind::Command, buf: String::new() })
+                    self.prompt = Some(Prompt::new(PromptKind::Command, String::new()))
                 }
                 KeyCode::Char('w') => {
                     self.save_notebook(false);
@@ -460,10 +489,8 @@ impl App {
                 }
                 KeyCode::Char('S') => {
                     self.overwrite_armed = None;
-                    self.prompt = Some(Prompt {
-                        kind: PromptKind::SaveAs,
-                        buf: self.path.display().to_string(),
-                    });
+                    self.prompt =
+                        Some(Prompt::new(PromptKind::SaveAs, self.path.display().to_string()));
                 }
                 KeyCode::Char('j') | KeyCode::Down => {
                     self.selected = (self.selected + step).min(last)
@@ -495,7 +522,7 @@ impl App {
                 KeyCode::Char('d') => self.pending = Some('d'),
                 KeyCode::Char('y') => self.pending = Some('y'),
                 KeyCode::Char('/') => {
-                    self.prompt = Some(Prompt { kind: PromptKind::Search, buf: String::new() })
+                    self.prompt = Some(Prompt::new(PromptKind::Search, String::new()))
                 }
                 KeyCode::Char('n') => self.find(1),
                 KeyCode::Char('N') => self.find(-1),

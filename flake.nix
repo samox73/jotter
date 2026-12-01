@@ -68,6 +68,28 @@
             fontDirectories = with pkgs; [ jetbrains-mono dejavu_fonts noto-fonts-color-emoji ];
           };
         };
+        # `nix develop .#julia`: a Julia (IJulia) kernel to test jotter against,
+        # `cargo run -- --kernel julia-1.12 nb.ipynb`; found via JUPYTER_PATH.
+        # The IJulia depot is precompiled locally (never in the binary cache).
+        julia =
+          let
+            juliaEnv = pkgs.julia.withPackages [ "IJulia" ];
+            spec = pkgs.writeTextDir
+              "share/jupyter/kernels/julia-${pkgs.lib.versions.majorMinor pkgs.julia.version}/kernel.json"
+              (builtins.toJSON {
+                argv = [
+                  "${juliaEnv}/bin/julia" "-i" "--color=yes"
+                  "-e" "import IJulia; IJulia.run_kernel()" "{connection_file}"
+                ];
+                display_name = "Julia ${pkgs.julia.version}";
+                language = "julia";
+                interrupt_mode = "message"; # IJulia 1.29 ignores SIGINT
+              });
+          in
+          pkgs.mkShell {
+            packages = with pkgs; [ rustc cargo juliaEnv ];
+            JUPYTER_PATH = "${spec}/share/jupyter";
+          };
       });
     };
 }
