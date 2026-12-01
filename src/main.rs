@@ -165,7 +165,9 @@ async fn main() -> Result<()> {
         .is_some_and(|p| p.protocol_type() == ratatui_image::picker::ProtocolType::Kitty)
     {
         use std::io::Write;
-        let _ = write!(std::io::stdout(), "\x1b_Ga=d,d=A\x1b\\");
+        let tmux = picker.as_ref().is_some_and(|p| p.tmux_detected());
+        let clear = ui::tmux_wrap("\x1b_Ga=d,d=A,q=2\x1b\\".into(), tmux);
+        let _ = write!(std::io::stdout(), "{clear}");
         let _ = std::io::stdout().flush();
     }
     app.rendered.set_picker(picker);
