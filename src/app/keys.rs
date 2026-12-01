@@ -258,6 +258,7 @@ impl App {
                     self.message = Some(format!("{path} exists — :w! {path} overwrites"));
                 }
             }
+            ("kernel", name) => self.ask_kernel(name),
             ("delm!", "") => {
                 self.marks.clear();
                 self.message = Some("all marks deleted".into());

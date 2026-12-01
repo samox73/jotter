@@ -7,18 +7,35 @@ impl App {
         self.message = Some(format!("starting kernel '{}'...", self.exec.kernel_name));
         self.exec.launch += 1;
         self.exec.kernel_starting = true;
-        let dir = self
-            .path
-            .parent()
-            .filter(|p| !p.as_os_str().is_empty())
-            .map(PathBuf::from)
-            .unwrap_or_else(|| PathBuf::from("."));
         tokio::spawn(Kernel::launch(
             self.exec.kernel_name.clone(),
-            dir,
+            self.notebook_dir(),
             self.exec.events_tx.clone(),
             self.exec.launch,
         ));
+    }
+
+    fn notebook_dir(&self) -> PathBuf {
+        self.path
+            .parent()
+            .filter(|p| !p.as_os_str().is_empty())
+            .map(PathBuf::from)
+            .unwrap_or_else(|| PathBuf::from("."))
+    }
+
+    /// `:kernel [name]`: look up the installed kernels; `Event::Kernels`
+    /// switches to `name`, or asks.
+    pub(super) fn ask_kernel(&mut self, name: &str) {
+        let wanted = (!name.is_empty()).then(|| name.to_string());
+        tokio::spawn(Kernel::list(wanted, self.notebook_dir(), self.exec.events_tx.clone()));
+    }
+
+    /// Move the notebook to kernel `name`: the running one is shut down, and
+    /// Ready records the new kernelspec for the next w.
+    fn switch_kernel(&mut self, name: String) {
+        self.exec.kernel_name = name;
+        self.exec.adopt = true;
+        self.restart_kernel(false);
     }
 
     /// A launch came to nothing: say why and drop the runs waiting for it.
@@ -62,6 +79,7 @@ impl App {
         let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
         let last = pick.shown().len().saturating_sub(1);
         match key.code {
+            KeyCode::Esc if pick.switch => self.kernel_pick = None,
             KeyCode::Esc => {
                 self.kernel_pick = None;
                 self.no_kernel("no kernel — R to pick one".into());
@@ -70,7 +88,9 @@ impl App {
                 let Some(name) = pick.shown().get(pick.selected).map(|k| k.to_string()) else {
                     return; // nothing matches the filter
                 };
-                self.kernel_pick = None;
+                if self.kernel_pick.take().is_some_and(|p| p.switch) {
+                    return self.switch_kernel(name);
+                }
                 // as in jupyterlab, the choice replaces the notebook's
                 // kernelspec: Ready records the new one for the next w
                 if let Some(meta) = self.notebook.extra.get_mut("metadata")
@@ -221,21 +241,33 @@ impl App {
                 let origin = kernel.spec_dir.display();
                 self.message = Some(format!("kernel '{}' ready ({origin})", kernel.name));
                 // new notebooks (or ones that never had one) learn their
-                // kernelspec, like jupyter writes it; saved with the next w
+                // kernelspec, like jupyter writes it; saved with the next w.
+                // One chosen with :kernel replaces what was there.
+                let adopt = std::mem::take(&mut self.exec.adopt);
                 if let Some(meta) = self
                     .notebook
                     .extra
                     .entry("metadata")
                     .or_insert_with(|| Value::Object(Map::new()))
                     .as_object_mut()
-                    && !meta.contains_key("kernelspec")
+                    && (adopt || !meta.contains_key("kernelspec"))
                 {
                     meta.insert(
                         "kernelspec".into(),
                         serde_json::json!({"name": kernel.name,
                             "display_name": kernel.display_name, "language": kernel.language}),
                     );
+                    if adopt {
+                        meta.remove("language_info"); // the old kernel's; the new one's follows
+                    }
                     self.rendered.set_language(&kernel.language);
+                }
+                if adopt {
+                    self.rendered.rebuild_all(&self.notebook); // another language's highlighting
+                    // a .py keeps its header verbatim: nothing to save there
+                    if !crate::notebook::is_text(&self.path) {
+                        self.touch();
+                    }
                 }
                 // IPython completes with jedi (static analysis, slow on big
                 // modules) unless told otherwise; the live-object completer
@@ -283,11 +315,38 @@ impl App {
                     }
                     self.message = Some(format!("kernel '{wanted}' not found"));
                     self.kernel_pick = Some(KernelPick {
-                        wanted,
+                        title: format!("kernel '{wanted}' not found — start which?"),
                         kernels: kernels.into_iter().map(|(n, _)| n).collect(),
                         filter: String::new(),
                         selected: 0,
+                        switch: false,
                     });
+                }
+            }
+            Event::Kernels { wanted, kernels } => {
+                let kernels: Vec<String> = kernels.into_iter().map(|(n, _)| n).collect();
+                match wanted {
+                    Some(name) if kernels.contains(&name) => self.switch_kernel(name),
+                    _ if kernels.is_empty() => {
+                        self.message = Some("no kernel is installed".into());
+                    }
+                    // every kernel, not only the notebook's language: the
+                    // point is often to change it
+                    wanted => {
+                        let title = match wanted {
+                            Some(name) => format!("kernel '{name}' not found — switch to which?"),
+                            None => {
+                                format!("kernel '{}' — switch to which?", self.exec.kernel_name)
+                            }
+                        };
+                        self.kernel_pick = Some(KernelPick {
+                            title,
+                            kernels,
+                            filter: String::new(),
+                            selected: 0,
+                            switch: true,
+                        });
+                    }
                 }
             }
             Event::UpdateDisplay { display_id, output } => {

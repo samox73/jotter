@@ -53,14 +53,16 @@ pub enum HitKind {
 }
 
 /// A pending `input()` request from the kernel, answered from the status line.
-/// The notebook's kernel isn't installed: which one to start instead?
-/// Typing filters `kernels`; Enter starts the selected match.
+/// The notebook's kernel isn't installed, or `:kernel` asked: which one to
+/// start? Typing filters `kernels`; Enter starts the selected match.
 #[derive(Debug, PartialEq)]
 pub struct KernelPick {
-    pub wanted: String,
+    pub title: String,
     kernels: Vec<String>,
     pub filter: String,
     pub selected: usize,
+    /// From `:kernel`: a kernel may be running, and Esc keeps it.
+    pub switch: bool,
 }
 
 impl KernelPick {
@@ -214,6 +216,9 @@ pub struct Exec {
     /// Current kernel launch (Ready/LaunchFailed of older launches are stale).
     launch: u64,
     kernel_starting: bool,
+    /// `:kernel` chose this launch's kernel: Ready replaces the notebook's
+    /// kernelspec with it.
+    adopt: bool,
     /// Cells (by id) run while the kernel was starting; run on Ready.
     deferred: Vec<String>,
     /// Multi-cell run in progress: the selection jumps to each cell as it
@@ -354,6 +359,7 @@ impl App {
                 events_tx,
                 launch: 0,
                 kernel_starting: false,
+                adopt: false,
                 deferred: Vec::new(),
                 follow: false,
                 pending_clear: HashSet::new(),

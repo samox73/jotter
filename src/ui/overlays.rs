@@ -55,8 +55,8 @@ fn overlay_rect(outer: Rect, w: u16, h: u16) -> Rect {
     if most(w, outer.width) || most(h, outer.height) { outer } else { centered(outer, w, h) }
 }
 
-/// The notebook's kernel isn't installed: a filter field over the ones that
-/// are (`App::on_key_kernel_pick` takes the keys).
+/// The notebook's kernel isn't installed, or `:kernel`: a filter field over
+/// the ones that are (`App::on_key_kernel_pick` takes the keys).
 pub(super) fn draw_kernels(frame: &mut Frame, pick: &crate::app::KernelPick) {
     const ROWS: usize = 10;
     let shown = pick.shown();
@@ -74,10 +74,12 @@ pub(super) fn draw_kernels(frame: &mut Frame, pick: &crate::app::KernelPick) {
     if shown.is_empty() {
         lines.push(Line::styled("  no match", Style::new().fg(Color::DarkGray)));
     }
-    let title = format!("kernel '{}' not found — start which?", pick.wanted);
+    let title = &pick.title;
     let width = lines.iter().map(Line::width).max().unwrap_or(0).max(title.chars().count() + 2) + 6;
     let area = centered(frame.area(), width as u16, lines.len() as u16 + 2);
-    let inner = modal(frame, area, &title, "type to filter · ↑↓ · Enter starts · Esc none");
+    let esc = if pick.switch { "Esc cancels" } else { "Esc none" };
+    let hint = format!("type to filter · ↑↓ · Enter starts · {esc}");
+    let inner = modal(frame, area, title, &hint);
     frame.render_widget(Paragraph::new(lines), inner);
 }
 
@@ -610,6 +612,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             (":q :q! :qa", "notebook: quit / without saving"),
             (":wq :x", "save, then leave the cell or quit"),
             (":5", "go to cell 5"),
+            (":kernel\u{a0}[name]", "switch kernel: by name, or pick one"),
             (":delm a :delm!", "delete mark a / all marks"),
         ],
     ),
