@@ -387,6 +387,22 @@ fn autosave_paths_live_in_the_state_dir_keyed_by_absolute_path() {
 }
 
 #[test]
+fn a_rerun_drops_the_outputs_of_the_run_it_replaces() {
+    let mut app = one_cell_app("rerun");
+    app.notebook.cells[0].outputs = Some(Vec::new());
+    app.exec.running.insert("old".into(), 0);
+    app.apply_kernel_event(Event::Done { parent: "old".into() }); // half done
+    app.supersede(0); // as run_cell does before sending the new request
+    app.exec.running.insert("new".into(), 0);
+    assert!(app.exec.half_done.is_empty());
+    app.apply_kernel_event(Event::Output { parent: "old".into(), output: stream("old\n") });
+    app.apply_kernel_event(Event::Output { parent: "new".into(), output: stream("new\n") });
+    let outputs = app.notebook.cells[0].outputs.as_ref().unwrap();
+    assert_eq!(outputs.len(), 1);
+    assert_eq!(outputs[0]["text"], "new\n");
+}
+
+#[test]
 fn execution_ends_on_reply_and_idle_in_either_order() {
     let mut app = one_cell_app("end");
     for (first, second) in [
