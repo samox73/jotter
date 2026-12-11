@@ -985,7 +985,7 @@ fn command_line_draws_as_a_titled_popup() {
         "cells": [{"cell_type": "code", "metadata": {}, "source": ["x"], "outputs": []}],
         "metadata": {}, "nbformat": 4, "nbformat_minor": 5
     });
-    let path = std::env::temp_dir().join(format!("jotter-cmdline-{}.ipynb", std::process::id()));
+    let path = std::env::temp_dir().join(format!("jotter-cmdpop-{}.ipynb", std::process::id()));
     std::fs::write(&path, nb_json.to_string()).unwrap();
     let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
     let mut app = crate::app::App::open(path.clone(), None, tx).unwrap();
