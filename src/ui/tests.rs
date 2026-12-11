@@ -916,7 +916,6 @@ fn markdown_renders_rich() {
 /// again on the way back (which also re-sent every kitty image).
 #[test]
 fn sweeping_a_notebook_renders_each_cell_once() {
-    use std::sync::atomic::Ordering::Relaxed;
     let src =
         std::fs::read_to_string(concat!(env!("CARGO_MANIFEST_DIR"), "/examples/showcase.ipynb"))
             .unwrap();
@@ -934,7 +933,7 @@ fn sweeping_a_notebook_renders_each_cell_once() {
     let picker = Picker::from_fontsize(FontSize::new(8, 16));
     app.rendered.set_picker(Some(picker));
     let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(120, 36)).unwrap();
-    let before = RENDERS.load(Relaxed);
+    let before = RENDERS.get();
     let n = app.notebook.cells.len();
     let key = |c| {
         crossterm::event::KeyEvent::new(
@@ -951,10 +950,9 @@ fn sweeping_a_notebook_renders_each_cell_once() {
             }
         }
     }
-    // other tests render concurrently: the count is an upper bound for
-    // this one, so allow their share without letting a re-render per
-    // sweep (3 sweeps x 70 cells) through
-    let renders = RENDERS.load(Relaxed) - before;
+    // some slack, without letting a re-render per sweep (3 sweeps x 70
+    // cells) through
+    let renders = RENDERS.get() - before;
     assert!(renders < 2 * n, "{renders} renders for {n} cells in 3 sweeps");
 }
 
@@ -1089,6 +1087,68 @@ fn zt_zz_zb_place_the_selected_cell() {
     assert_eq!(row_of_c15(&mut app, "zb"), 11, "source on the bottom row");
     assert_eq!(row_of_c15(&mut app, "zz"), 6, "middle");
     assert_eq!(row_of_c15(&mut app, "j"), 6, "the view stays until it must move");
+}
+
+#[test]
+fn page_keys_move_the_selection_and_the_view_together() {
+    use crossterm::event::{KeyCode, KeyEvent, KeyModifiers};
+    let cells: Vec<_> = (0..30)
+            .map(|i| serde_json::json!({"cell_type": "code", "metadata": {}, "source": [format!("c{i}")], "outputs": []}))
+            .collect();
+    let nb_json =
+        serde_json::json!({"cells": cells, "metadata": {}, "nbformat": 4, "nbformat_minor": 5});
+    let path = std::env::temp_dir().join(format!("jotter-page-{}.ipynb", std::process::id()));
+    std::fs::write(&path, nb_json.to_string()).unwrap();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let mut app = crate::app::App::open(path.clone(), None, tx).unwrap();
+    std::fs::remove_file(&path).ok();
+    app.rendered = Rendered::build(&app.notebook, None, Default::default());
+    // 12 body rows; each cell is header + source + separator: 4 cells a screen
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(30, 13)).unwrap();
+    // press, draw; the selected cell and the screen row of its source
+    let mut press = |app: &mut crate::app::App, code: KeyCode, mods: KeyModifiers| {
+        app.on_key(KeyEvent::new(code, mods));
+        terminal.draw(|f| draw(f, app)).unwrap();
+        let source = format!("▌ c{}", app.selected);
+        (app.selected, buffer_rows(&terminal).iter().position(|r| r.trim_end() == source).unwrap())
+    };
+    let (none, ctrl) = (KeyModifiers::NONE, KeyModifiers::CONTROL);
+    assert_eq!(press(&mut app, KeyCode::Char('2'), none), (0, 1));
+    assert_eq!(press(&mut app, KeyCode::Char('j'), none), (2, 7));
+    // a screen is 4 cells, half of one 2; the selection stays on its row
+    assert_eq!(press(&mut app, KeyCode::PageDown, none), (6, 7));
+    assert_eq!(press(&mut app, KeyCode::Char('d'), ctrl), (8, 7));
+    assert_eq!(press(&mut app, KeyCode::Char('f'), ctrl), (12, 7));
+    assert_eq!(press(&mut app, KeyCode::Char('u'), ctrl), (10, 7));
+    assert_eq!(press(&mut app, KeyCode::Char('b'), ctrl), (6, 7));
+    assert_eq!(press(&mut app, KeyCode::PageUp, none), (2, 7));
+    assert_eq!(press(&mut app, KeyCode::PageUp, none), (0, 1), "stops at the first cell");
+    assert_eq!(press(&mut app, KeyCode::PageUp, none), (0, 1));
+    // a count repeats
+    press(&mut app, KeyCode::Char('3'), none);
+    assert_eq!(press(&mut app, KeyCode::PageDown, none).0, 12);
+    // Home and End are gg and G, jumps included; page keys are no jumps
+    assert_eq!(press(&mut app, KeyCode::End, none), (29, 11));
+    assert_eq!(press(&mut app, KeyCode::PageDown, none), (29, 11), "stops at the last cell");
+    press(&mut app, KeyCode::Char('k'), none);
+    assert_eq!(press(&mut app, KeyCode::Char('k'), none), (27, 5));
+    assert_eq!(press(&mut app, KeyCode::PageDown, none), (29, 11), "the view ends where G's does");
+    assert_eq!(press(&mut app, KeyCode::Home, none), (0, 1));
+    assert_eq!(press(&mut app, KeyCode::PageDown, none).0, 4);
+    assert_eq!(press(&mut app, KeyCode::Char('o'), ctrl).0, 29);
+    assert_eq!(press(&mut app, KeyCode::Char('o'), ctrl).0, 12);
+    // in a V selection they extend it: Ctrl+d is not `d`, Ctrl+f not `f`
+    press(&mut app, KeyCode::Char('V'), none);
+    press(&mut app, KeyCode::Char('d'), ctrl);
+    press(&mut app, KeyCode::Char('f'), ctrl);
+    press(&mut app, KeyCode::End, none);
+    assert_eq!((app.sel_range(), app.notebook.cells.len()), (12..30, 30));
+    // a screen shorter than a cell: still one cell per key
+    let mut terminal = ratatui::Terminal::new(ratatui::backend::TestBackend::new(30, 3)).unwrap();
+    app.on_key(KeyEvent::new(KeyCode::Esc, none));
+    terminal.draw(|f| draw(f, &mut app)).unwrap();
+    app.on_key(KeyEvent::new(KeyCode::Char('u'), ctrl));
+    assert_eq!(app.selected, 28);
 }
 
 #[test]

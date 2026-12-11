@@ -32,9 +32,12 @@ use crate::notebook::{Cell, Notebook, join_multiline};
 /// seen cells are evicted. A notebook within it renders each cell once.
 const RENDER_BUDGET: usize = 64 << 20;
 
-/// Full cell renders, counted for the tests.
 #[cfg(test)]
-pub(super) static RENDERS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+thread_local! {
+    /// Full cell renders, counted for the tests. Per thread, so per test:
+    /// tests that run at the same time don't count into each other.
+    pub(super) static RENDERS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
 
 pub struct Rendered {
     pub(super) syntaxes: Syntaxes,
@@ -239,7 +242,7 @@ impl Rendered {
             return false;
         }
         #[cfg(test)]
-        RENDERS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        RENDERS.set(RENDERS.get() + 1);
         let new = self.render_cell(cell, self.blocks[idx].full_images, false);
         self.replace(idx, new);
         true

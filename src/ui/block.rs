@@ -202,8 +202,8 @@ pub struct CellBlock {
     pub(super) rows: (usize, usize, usize),
     /// Body width `rows` holds for (None = never laid out).
     pub(super) laid_for: Option<u16>,
-    /// Height in the last frame drawn, for scroll anchoring.
-    pub(super) last_h: Option<usize>,
+    /// Height in the last frame drawn, for scroll anchoring and page keys.
+    pub last_h: Option<usize>,
     /// Frame it was last near the screen (render window), for eviction.
     pub(super) seen: u64,
 }

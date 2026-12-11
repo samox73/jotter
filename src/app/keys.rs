@@ -20,6 +20,22 @@ fn scroll_key(key: KeyEvent, page: usize) -> Option<isize> {
     })
 }
 
+/// Half screens a key moves the selection by in notebook mode, or None if it
+/// isn't a page key: a whole screen for PgDn / PgUp and vim's Ctrl+f / Ctrl+b,
+/// half of one for Ctrl+d / Ctrl+u.
+fn page_key(key: KeyEvent) -> Option<isize> {
+    let ctrl = key.modifiers.contains(KeyModifiers::CONTROL);
+    Some(match key.code {
+        KeyCode::PageDown => 2,
+        KeyCode::PageUp => -2,
+        KeyCode::Char('f') if ctrl => 2,
+        KeyCode::Char('b') if ctrl => -2,
+        KeyCode::Char('d') if ctrl => 1,
+        KeyCode::Char('u') if ctrl => -1,
+        _ => return None,
+    })
+}
+
 impl App {
     pub fn on_key(&mut self, key: KeyEvent) -> Action {
         let before = self.selected;
@@ -387,6 +403,7 @@ impl App {
         if self.visual.is_some()
             && self.pending.is_none()
             && self.count.is_none()
+            && page_key(key).is_none() // Ctrl+d pages, `d` deletes
             && let Some(action) = self.on_key_visual(key)
         {
             return action;
@@ -399,8 +416,10 @@ impl App {
             KeyCode::Char('V' | 'j' | 'k' | 'g' | 'G' | 'n' | 'N' | '0'..='9')
             | KeyCode::Up
             | KeyCode::Down
+            | KeyCode::Home
+            | KeyCode::End
             | KeyCode::Tab => true,
-            _ => false,
+            _ => page_key(key).is_some(),
         };
         if !motion {
             self.visual = None;
@@ -435,11 +454,44 @@ impl App {
         Some(action)
     }
 
+    /// Page keys: select the cell `halves` half screens below the selected
+    /// one (negative: above), at least one cell away, and move the view by the
+    /// same rows, so the selection keeps its place on screen as the cursor
+    /// does in vim. Like there, this is not a jump.
+    fn page(&mut self, halves: isize) {
+        let rows = halves * (self.view.body.height as isize / 2).max(1);
+        // each cell's first row, from the heights of the last draw (a cell
+        // not drawn yet: prompt, one line, separator)
+        let mut starts = Vec::with_capacity(self.rendered.blocks.len());
+        let mut total = 0isize;
+        for b in &self.rendered.blocks {
+            starts.push(total);
+            total += b.last_h.unwrap_or(3) as isize;
+        }
+        let Some(&from) = starts.get(self.selected) else { return };
+        // the cell under the row `rows` away
+        let mut to = starts.partition_point(|&s| s <= from + rows).saturating_sub(1);
+        if to == self.selected {
+            to = if rows > 0 { (to + 1).min(starts.len() - 1) } else { to.saturating_sub(1) };
+        }
+        // as far as `G` scrolls, not past the end of the notebook
+        let end = (total - 1 - self.view.body.height as isize).max(0) as usize;
+        self.view.scroll = self.view.scroll.saturating_add_signed(starts[to] - from).min(end);
+        self.selected = to;
+    }
+
     fn on_key_normal(&mut self, key: KeyEvent) -> Action {
         let pending = self.pending.take();
         let count = self.count.take();
         let step = count.unwrap_or(1).max(1);
         let last = self.notebook.cells.len().saturating_sub(1);
+        // before the plain f / b / d / u below, which ignore Ctrl
+        if pending.is_none()
+            && let Some(halves) = page_key(key)
+        {
+            self.page(halves * step as isize);
+            return Action::None;
+        }
         match (pending, key.code) {
             (Some('d'), KeyCode::Char('d')) => self.delete_cells(self.selected..self.selected + 1),
             (Some('y'), KeyCode::Char('y')) => {
@@ -517,8 +569,12 @@ impl App {
                     self.pending = Some('g');
                     self.count = count; // keep it for 5gg
                 }
+                KeyCode::Home => {
+                    self.mark_jump();
+                    self.selected = 0
+                }
                 // `G` = last cell, `5G` = cell 5 (1-based, like vim)
-                KeyCode::Char('G') => {
+                KeyCode::Char('G') | KeyCode::End => {
                     self.mark_jump();
                     self.selected = count.map_or(last, |c| c.saturating_sub(1).min(last))
                 }
