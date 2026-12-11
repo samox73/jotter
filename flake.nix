@@ -21,7 +21,9 @@
             installManPage gen/man/jotter.1
             installShellCompletion gen/completions/{jotter.bash,jotter.fish,_jotter}
           '';
-          # tests spawn no kernels (the real-kernel test is #[ignore]d)
+          # tests spawn no kernels (the real-kernel test is #[ignore]d), but
+          # they write autosaves under $HOME, which is unwritable in a build
+          preCheck = "export HOME=$(mktemp -d)";
           meta = {
             description = "A fast Jupyter notebook TUI";
             mainProgram = "jotter";
