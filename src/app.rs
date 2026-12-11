@@ -222,6 +222,7 @@ const COMMANDS: &[(&str, &str)] = &[
     ("qa", "quit"),
     ("saveas", "save as: saveas file"),
     ("kernel", "switch kernel: pick one, or kernel name"),
+    ("rows", "output rows shown: rows 30, or rows for the config's"),
     ("delm", "delete marks: delm ab"),
     ("delm!", "delete all marks"),
 ];

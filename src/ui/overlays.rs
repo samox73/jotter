@@ -613,6 +613,7 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             (":wq :x", "save, then leave the cell or quit"),
             (":5", "go to cell 5"),
             (":kernel\u{a0}[name]", "switch kernel: by name, or pick one"),
+            (":rows\u{a0}[n]", "show n output rows / the config's"),
             ("Tab S-Tab", "complete the command or kernel name"),
             (":delm a :delm!", "delete mark a / all marks"),
         ],

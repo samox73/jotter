@@ -47,7 +47,20 @@ fn max_image_rows() -> u16 {
 
 /// Output rows displayed per cell; longer outputs get a scrollable viewport.
 fn max_output_rows() -> usize {
-    crate::config::get().max_output_rows
+    OUTPUT_ROWS.get().unwrap_or(crate::config::get().max_output_rows)
+}
+
+thread_local! {
+    /// `:rows`: stands in for the config's `max_output_rows` until quit. Per
+    /// thread (the UI is one), so a test that sets it leaves the others alone.
+    static OUTPUT_ROWS: std::cell::Cell<Option<usize>> = const { std::cell::Cell::new(None) };
+}
+
+/// Show up to `rows` output rows per cell, or the config's with `None`;
+/// returns the limit now in force.
+pub fn set_max_output_rows(rows: Option<usize>) -> usize {
+    OUTPUT_ROWS.set(rows);
+    max_output_rows()
 }
 
 /// Columns of the left gutter bar on source rows (`▌ `).

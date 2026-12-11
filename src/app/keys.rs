@@ -288,6 +288,17 @@ impl App {
                 }
             }
             ("kernel", name) => self.ask_kernel(name),
+            ("rows", n) => match n.parse::<usize>() {
+                Ok(rows) if rows > 0 => {
+                    crate::ui::set_max_output_rows(Some(rows));
+                    self.message = Some(format!("outputs show up to {rows} rows"));
+                }
+                _ if n.is_empty() => {
+                    let rows = crate::ui::set_max_output_rows(None);
+                    self.message = Some(format!("outputs show up to {rows} rows (config)"));
+                }
+                _ => self.message = Some(format!("not a number of rows: {n}")),
+            },
             ("delm!", "") => {
                 self.marks.clear();
                 self.message = Some("all marks deleted".into());

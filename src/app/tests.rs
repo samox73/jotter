@@ -616,6 +616,14 @@ fn command_line_saves_leaves_and_jumps() {
     type_cmd(&mut app, "q");
     assert!(app.editor.is_none(), ":q leaves the cell");
     assert!(!app.should_quit);
+    // :rows overrides max_output_rows for the session; bare :rows undoes it
+    let config = crate::config::get().max_output_rows;
+    type_cmd(&mut app, "rows 40");
+    assert_eq!(app.message.as_deref(), Some("outputs show up to 40 rows"));
+    type_cmd(&mut app, "rows x");
+    assert!(app.message.as_deref().unwrap().contains("not a number"));
+    type_cmd(&mut app, "rows");
+    assert!(app.message.as_deref().unwrap().contains(&format!("{config} rows (config)")));
     type_cmd(&mut app, "bogus");
     assert!(app.message.as_deref().unwrap().contains("not a command"));
     type_cmd(&mut app, "q");
