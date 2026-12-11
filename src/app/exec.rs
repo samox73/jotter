@@ -199,7 +199,23 @@ impl App {
             self.exec.running.drain().filter_map(|(k, v)| f(v).map(|v| (k, v))).collect();
     }
 
+    /// A rerun replaces the cell's in-flight executions: the kernel still
+    /// runs them, but their outputs must not land among the fresh run's.
+    pub(super) fn supersede(&mut self, idx: usize) {
+        let exec = &mut self.exec;
+        exec.running.retain(|parent, i| {
+            let stale = *i == idx;
+            if stale {
+                exec.started.remove(parent);
+                exec.pending_clear.remove(parent);
+                exec.half_done.remove(parent);
+            }
+            !stale
+        });
+    }
+
     pub(super) fn run_cell(&mut self, idx: usize) {
+        self.supersede(idx);
         let Some(cell) = self.notebook.cells.get_mut(idx) else {
             return;
         };
