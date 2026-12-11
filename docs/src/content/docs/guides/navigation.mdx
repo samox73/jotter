@@ -13,16 +13,22 @@ import Clip from '../../../components/Clip.astro';
 | Key | Does |
 | --- | --- |
 | <kbd>j</kbd> <kbd>k</kbd> | Next / previous cell; with a count, `3j` moves three |
-| <kbd>g</kbd><kbd>g</kbd> <kbd>G</kbd> | First / last cell |
+| <kbd>g</kbd><kbd>g</kbd> <kbd>G</kbd>, or <kbd>Home</kbd> <kbd>End</kbd> | First / last cell |
+| <kbd>Ctrl</kbd>+<kbd>f</kbd> <kbd>Ctrl</kbd>+<kbd>b</kbd>, or <kbd>PgDn</kbd> <kbd>PgUp</kbd> | A screen down / up |
+| <kbd>Ctrl</kbd>+<kbd>d</kbd> <kbd>Ctrl</kbd>+<kbd>u</kbd> | Half a screen down / up |
 | <kbd>5</kbd><kbd>G</kbd>, `:5` | Go to cell 5 |
 | <kbd>Ctrl</kbd>+<kbd>o</kbd> <kbd>Ctrl</kbd>+<kbd>i</kbd> | Jump back / forward |
 | <kbd>z</kbd><kbd>t</kbd> <kbd>z</kbd><kbd>z</kbd> <kbd>z</kbd><kbd>b</kbd> | Scroll so the selected cell is at the top / middle / bottom of the screen |
 | mouse click | Select a cell |
 | mouse wheel | Scroll the notebook |
 
+### Moving by a screen
+
+<kbd>Ctrl</kbd>+<kbd>f</kbd> and <kbd>Ctrl</kbd>+<kbd>b</kbd> move a screen down and up, <kbd>Ctrl</kbd>+<kbd>d</kbd> and <kbd>Ctrl</kbd>+<kbd>u</kbd> half a screen, as in vim. jOtter selects the cell that many rows away and scrolls by the same amount, so the selected cell stays where it was on the screen. Each press moves at least one cell, also when a cell is taller than the screen. With a count, `3` <kbd>Ctrl</kbd>+<kbd>f</kbd> moves three screens.
+
 ### Jumping back
 
-As in vim, the bigger moves are *jumps*: <kbd>g</kbd><kbd>g</kbd>, <kbd>G</kbd>, <kbd>5</kbd><kbd>G</kbd>, `:5`, and going to a search match with <kbd>/</kbd>, <kbd>n</kbd> or <kbd>N</kbd>. jOtter remembers the cell you jumped from, so <kbd>Ctrl</kbd>+<kbd>o</kbd> takes you back there, and further back through earlier jumps. <kbd>Ctrl</kbd>+<kbd>i</kbd> goes forward again. Stepping with <kbd>j</kbd> and <kbd>k</kbd> isn't a jump. The list follows cells, not positions: after moving or inserting cells, <kbd>Ctrl</kbd>+<kbd>o</kbd> still finds the cell you were on, and skips cells you deleted.
+As in vim, the bigger moves are *jumps*: <kbd>g</kbd><kbd>g</kbd>, <kbd>G</kbd>, <kbd>Home</kbd>, <kbd>End</kbd>, <kbd>5</kbd><kbd>G</kbd>, `:5`, and going to a search match with <kbd>/</kbd>, <kbd>n</kbd> or <kbd>N</kbd>. jOtter remembers the cell you jumped from, so <kbd>Ctrl</kbd>+<kbd>o</kbd> takes you back there, and further back through earlier jumps. <kbd>Ctrl</kbd>+<kbd>i</kbd> goes forward again. Stepping with <kbd>j</kbd> and <kbd>k</kbd> isn't a jump, and neither is moving by a screen. The list follows cells, not positions: after moving or inserting cells, <kbd>Ctrl</kbd>+<kbd>o</kbd> still finds the cell you were on, and skips cells you deleted.
 
 Most terminals send <kbd>Ctrl</kbd>+<kbd>i</kbd> as <kbd>Tab</kbd>, so <kbd>Tab</kbd> jumps forward too.
 

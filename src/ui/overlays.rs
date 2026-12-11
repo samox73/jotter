@@ -523,7 +523,9 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
         "Navigate",
         &[
             ("j k", "next / previous cell (counts: 3j)"),
-            ("gg G", "first / last cell"),
+            ("gg G", "first / last cell (also Home End)"),
+            ("Ctrl+f Ctrl+b", "page down / up (also PgDn PgUp)"),
+            ("Ctrl+d Ctrl+u", "half a page down / up"),
             ("Ctrl+o Ctrl+i", "jump back / forward (also Tab)"),
             ("5G", "go to cell 5"),
             ("zt zz zb", "scroll: cell at top / middle / bottom"),

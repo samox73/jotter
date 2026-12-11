@@ -190,6 +190,8 @@ impl Editor {
             KeyCode::Left => self.cursor.1 = col.saturating_sub(1),
             KeyCode::Right => self.cursor.1 = (col + 1).min(self.max_col()),
             KeyCode::Up | KeyCode::Down => self.move_row(key.code == KeyCode::Down),
+            KeyCode::Home => self.cursor.1 = 0,
+            KeyCode::End => self.cursor.1 = self.max_col(),
             _ => {}
         }
     }
@@ -234,8 +236,8 @@ impl Editor {
                 }
                 KeyCode::Char('j') | KeyCode::Down => self.move_row(true),
                 KeyCode::Char('k') | KeyCode::Up => self.move_row(false),
-                KeyCode::Char('0') => self.cursor.1 = 0,
-                KeyCode::Char('$') => self.cursor.1 = self.max_col(),
+                KeyCode::Char('0') | KeyCode::Home => self.cursor.1 = 0,
+                KeyCode::Char('$') | KeyCode::End => self.cursor.1 = self.max_col(),
                 KeyCode::Char('^') => {
                     self.cursor.1 =
                         self.line().chars().position(|c| !c.is_whitespace()).unwrap_or(0)
@@ -405,6 +407,22 @@ mod tests {
     }
     fn code(c: KeyCode) -> KeyEvent {
         KeyEvent::new(c, KeyModifiers::NONE)
+    }
+
+    #[test]
+    fn home_and_end_go_to_the_ends_of_the_line() {
+        let mut e = Editor::new("abc\nde");
+        e.input(code(KeyCode::End));
+        assert_eq!(e.cursor, (0, 2), "normal mode: on the last character");
+        e.input(code(KeyCode::Home));
+        assert_eq!(e.cursor, (0, 0));
+        e.input(key('i'));
+        e.input(code(KeyCode::End));
+        assert_eq!(e.cursor, (0, 3), "insert mode: after it");
+        e.input(key('!'));
+        e.input(code(KeyCode::Home));
+        e.input(key('>'));
+        assert_eq!(e.source(), ">abc!\nde");
     }
 
     #[test]
