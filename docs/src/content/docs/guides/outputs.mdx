@@ -29,7 +29,7 @@ Each cell keeps at most the last 10,000 lines of stream output, so a runaway loo
 
 ## Long outputs
 
-Outputs taller than 15 rows (the [`max_output_rows`](/jotter/reference/configuration/#max_output_rows) setting) are shown in a scrollable viewport. While a cell is running, the viewport sticks to the newest line.
+Outputs taller than 15 rows (the [`max_output_rows`](/jotter/reference/configuration/#max_output_rows) setting) are shown in a scrollable viewport. `:rows 30` changes that limit until you quit, and `:rows` alone goes back to the configured one. While a cell is running, the viewport sticks to the newest line.
 
 | Key | Does |
 | --- | --- |

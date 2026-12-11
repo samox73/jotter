@@ -34,8 +34,8 @@ pub struct Config {
     /// one row. See [math](/jotter/guides/math/).
     pub max_math_rows: u16,
     /// Outputs taller than this many rows are shown in a scrollable viewport instead of in full.
-    /// Scroll it with `[` and `]` or the mouse wheel; see [long
-    /// outputs](/jotter/guides/outputs/#long-outputs).
+    /// Scroll it with `[` and `]` or the mouse wheel; `:rows 30` changes the limit until you quit.
+    /// See [long outputs](/jotter/guides/outputs/#long-outputs).
     pub max_output_rows: usize,
     /// How often, in seconds, jOtter writes an autosave when there are unsaved changes. Autosaves
     /// go to `~/.local/state/jotter/autosave/`, never next to the notebook; see [data

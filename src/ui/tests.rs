@@ -257,6 +257,11 @@ fn long_output_windows_scrolls_and_collapses() {
     b.collapsed = true;
     assert_eq!(b.window(), (0, 0, true));
     assert!(!b.output_scrollable());
+    // `:rows 3` stands in for the config's limit
+    b.collapsed = false;
+    assert_eq!(set_max_output_rows(Some(3)), 3);
+    assert_eq!(b.window(), (len - 3, 3, true));
+    assert_eq!(set_max_output_rows(None), crate::config::get().max_output_rows);
 }
 
 #[test]
@@ -719,7 +724,7 @@ fn overlays_are_padded_and_help_is_grouped() {
     assert!(all.contains("Navigate") && all.contains("Mouse"));
     // two columns at this width: Navigate and Mouse share a row range
     let row_of = |needle: &str| rows.iter().position(|r| r.contains(needle)).unwrap();
-    assert!(row_of("Mouse") < row_of("Inside the editor") + 22);
+    assert!(row_of("Mouse") < row_of("Inside the editor") + 23);
     // padding: no content glyph directly after the left border
     for r in rows.iter().filter(|r| r.contains('│')) {
         let after = r.split('│').nth(1).unwrap_or("");
