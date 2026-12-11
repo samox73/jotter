@@ -524,8 +524,13 @@ impl Rendered {
         // kitty: our own id, so the terminal's copy can be deleted on drop
         entry.proto = Some(if picker.protocol_type() == ProtocolType::Kitty {
             use std::sync::atomic::{AtomicU32, Ordering};
-            static NEXT: AtomicU32 = AtomicU32::new(1);
-            let id = NEXT.fetch_add(1, Ordering::Relaxed);
+            // ids are per kitty window, which under tmux every pane shares:
+            // start somewhere of our own, or a second jOtter replaces and
+            // deletes this one's images
+            static NEXT: std::sync::LazyLock<AtomicU32> = std::sync::LazyLock::new(|| {
+                AtomicU32::new(std::process::id().wrapping_mul(0x9E37_79B1))
+            });
+            let id = NEXT.fetch_add(1, Ordering::Relaxed).max(1);
             let size = ratatui::layout::Size::new(entry.cols, entry.rows);
             let compress = picker.capabilities().contains(&Capability::KittyCompression);
             let tmux = picker.tmux_detected();
