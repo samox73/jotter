@@ -9,7 +9,6 @@ import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
 
 - **Wide images are cropped** at the right edge of the terminal instead of scaled down. This keeps the one-time, high-quality downscale and avoids blurry rescaling on every redraw.
 - **Changing the font size re-renders everything.** Output scroll positions reset and images are sent to the terminal again.
-- **The help screen needs about 33 rows**; shorter terminals cut it off.
 - **Neovim backend: no plugin windows.** Pickers, floating windows, file explorers and splits are closed as soon as they open. Popups that don't take focus, like nvim-cmp's menu, are invisible. See [Embedded Neovim](/jotter/guides/neovim/#what-isnt-drawn).
 - **No key remapping** yet.
 
