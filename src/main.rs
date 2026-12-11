@@ -81,12 +81,30 @@ fn clear_screen() {
     let _ = crossterm::execute!(std::io::stdout(), Clear(ClearType::All));
 }
 
+/// tmux speaks no kitty keyboard protocol, but with `extended-keys on` it
+/// reports Shift+Enter to a program that asks (modifyOtherKeys). Only in
+/// its csi-u format though: crossterm can't parse the default xterm one,
+/// which would turn Shift+Enter from Enter into nothing.
+fn tmux_csi_u() -> bool {
+    static CSI_U: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *CSI_U.get_or_init(|| {
+        std::env::var_os("TMUX").is_some()
+            && std::process::Command::new("tmux")
+                .args(["show", "-sv", "extended-keys-format"])
+                .output()
+                .is_ok_and(|o| o.stdout.trim_ascii() == b"csi-u")
+    })
+}
+
 fn enter_extras(enhanced: bool) {
+    use std::io::Write;
     if enhanced {
         let _ = crossterm::execute!(
             std::io::stdout(),
             PushKeyboardEnhancementFlags(KeyboardEnhancementFlags::DISAMBIGUATE_ESCAPE_CODES)
         );
+    } else if tmux_csi_u() {
+        let _ = write!(std::io::stdout(), "\x1b[>4;1m");
     }
     let _ = crossterm::execute!(
         std::io::stdout(),
@@ -105,6 +123,10 @@ fn leave_extras(enhanced: bool) {
     );
     if enhanced {
         let _ = crossterm::execute!(std::io::stdout(), PopKeyboardEnhancementFlags);
+    } else if tmux_csi_u() {
+        use std::io::Write;
+        let _ = write!(std::io::stdout(), "\x1b[>4;0m");
+        let _ = std::io::stdout().flush();
     }
 }
 
