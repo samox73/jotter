@@ -23,15 +23,8 @@ impl App {
             return;
         }
         // Ctrl+k splits the cell at the cursor.
-        // DEPRECATED since 0.7.0, remove in 0.8.0: Ctrl+\, the old key, and Ctrl+4,
-        // which is how terminals without the kitty keyboard protocol report it.
-        if key.modifiers.contains(KeyModifiers::CONTROL)
-            && matches!(key.code, KeyCode::Char('k' | '\\' | '4'))
-        {
+        if key.modifiers.contains(KeyModifiers::CONTROL) && key.code == KeyCode::Char('k') {
             self.split_cell();
-            if key.code != KeyCode::Char('k') {
-                self.message = Some("Ctrl+\\ goes away in 0.8.0 — Ctrl+k splits the cell".into());
-            }
             return;
         }
         let editor = self.editor.as_mut().unwrap();
