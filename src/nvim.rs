@@ -586,6 +586,11 @@ impl NvimCell {
                 session.buffers.insert(cell_key.into(), buf);
             }
         }
+        // nvim would wrap at its own headless 80 columns, not where jotter
+        // draws the breaks: gj/gk (a common j/k remap) would then move inside
+        // a long line. Unwrapped, they are plain j/k. Set per open, after the
+        // FileType autocmds, since 'wrap' is window-local per buffer.
+        session.cmd("setlocal nowrap")?;
         let bufnr = session
             .req("nvim_eval", vec!["bufnr('%')".into()])?
             .as_u64()
@@ -836,6 +841,22 @@ mod tests {
         let mut c = NvimCell::open(session, "ftplugin", "x = 1", "python").expect("open");
         c.feed("gcc").unwrap();
         assert_eq!(c.lines[0], "# x = 1");
+    }
+
+    /// Issue #15: nvim wraps at its own headless 80 columns, not where
+    /// jotter does, so display-line motions (`gj`/`gk`, a common `j`/`k`
+    /// remap) must not stay inside a long line.
+    #[test]
+    #[ignore = "spawns a real nvim"]
+    fn display_line_motions_move_by_line() {
+        let long = format!("print('{} — tail')", "x".repeat(100));
+        let session = NvimSession::spawn(false).expect("spawn nvim");
+        let mut c =
+            NvimCell::open(session, "wrap", &format!("a\n{long}\nb"), "python").expect("open");
+        c.feed("2G$gk").unwrap();
+        assert_eq!(c.cursor.0, 0);
+        c.feed("2G0gj").unwrap();
+        assert_eq!(c.cursor.0, 2);
     }
 
     /// M0 spike + M1/M2 exit criteria against a real nvim:
