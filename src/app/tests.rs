@@ -632,25 +632,15 @@ fn command_line_saves_leaves_and_jumps() {
 }
 
 #[test]
-fn ctrl_k_splits_and_the_old_keys_say_they_are_deprecated() {
+fn ctrl_k_splits_and_the_old_keys_do_not() {
     let ctrl = |c| KeyEvent::new(KeyCode::Char(c), KeyModifiers::CONTROL);
-    for (c, deprecated) in [('k', false), ('\\', true), ('4', true)] {
+    for (c, cells) in [('k', 2), ('\\', 1), ('4', 1)] {
         let mut app = one_cell_app("split");
         app.on_key(key('i'));
         app.on_key(key('x'));
         app.on_key(ctrl(c));
-        assert_eq!(app.notebook.cells.len(), 2, "Ctrl+{c} splits");
-        let said = app.message.as_deref().is_some_and(|m| m.contains("goes away"));
-        assert_eq!(said, deprecated, "Ctrl+{c}");
+        assert_eq!(app.notebook.cells.len(), cells, "Ctrl+{c}");
     }
-}
-
-#[test]
-fn the_deprecated_split_keys_are_gone_by_0_8_0() {
-    // fails on the 0.8.0 version bump: remove Ctrl+\\ and Ctrl+4 from
-    // `on_key_edit`, their docs note, and this test
-    let minor: u32 = env!("CARGO_PKG_VERSION_MINOR").parse().unwrap();
-    assert!(env!("CARGO_PKG_VERSION_MAJOR") == "0" && minor < 8);
 }
 
 #[test]
