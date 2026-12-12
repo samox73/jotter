@@ -3,8 +3,34 @@
 use super::*;
 
 impl App {
+    /// The status message while the kernel starts.
+    fn starting_message(&self) -> String {
+        format!("starting kernel '{}'...", self.exec.kernel_name)
+    }
+
+    /// Say that the kernel is starting. A message from before the first
+    /// frame (new notebook, config warning, unreadable autosave) hasn't been
+    /// seen yet, so it stays in front; every key clears the message, so
+    /// nothing older can be left.
+    pub(super) fn show_kernel_starting(&mut self) {
+        let starting = self.starting_message();
+        self.message = Some(match self.message.take() {
+            Some(unseen) => format!("{unseen} · {starting}"),
+            None => starting,
+        });
+    }
+
+    /// Say that the kernel is ready, behind whatever `show_kernel_starting`
+    /// kept in front, if that is still on screen.
+    pub(super) fn show_kernel_ready(&mut self, name: &str, origin: &str) {
+        let starting = self.starting_message();
+        let front = self.message.as_deref().and_then(|m| m.strip_suffix(starting.as_str()));
+        let ready = format!("{}kernel '{name}' ready ({origin})", front.unwrap_or_default());
+        self.message = Some(ready);
+    }
+
     pub fn spawn_kernel(&mut self) {
-        self.message = Some(format!("starting kernel '{}'...", self.exec.kernel_name));
+        self.show_kernel_starting();
         self.exec.launch += 1;
         self.exec.kernel_starting = true;
         tokio::spawn(Kernel::launch(
@@ -254,8 +280,7 @@ impl App {
                 log::info!("dropping stale kernel from launch {}", kernel.launch);
             }
             Event::Ready(kernel) => {
-                let origin = kernel.spec_dir.display();
-                self.message = Some(format!("kernel '{}' ready ({origin})", kernel.name));
+                self.show_kernel_ready(&kernel.name, &kernel.spec_dir.display().to_string());
                 // new notebooks (or ones that never had one) learn their
                 // kernelspec, like jupyter writes it; saved with the next w.
                 // One chosen with :kernel replaces what was there.

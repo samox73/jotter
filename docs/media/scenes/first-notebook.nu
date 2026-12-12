@@ -1,7 +1,9 @@
 # Your first notebook: the getting-started tour, start to finish.
+# The page's file name must not exist yet (recovery.nu has a notebook of that name).
+rm ($env.JREC_WORK | path join tour.ipynb)
 rec start
 pause 800ms
-send "jotter first.ipynb" --delay 60ms
+send "jotter tour.ipynb" --delay 60ms
 key enter
 wait-for "○ idle"
 pause 1200ms

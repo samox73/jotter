@@ -34,6 +34,26 @@ pub(super) fn key(c: char) -> KeyEvent {
     KeyEvent::new(KeyCode::Char(c), KeyModifiers::NONE)
 }
 
+/// A failed nvim start: the builtin editor, one message that names the way
+/// out, and no second attempt on the next cell entry.
+#[test]
+fn a_failed_nvim_start_is_tried_once_and_reported_once() {
+    let mut app = one_cell_app("nvimfail");
+    assert!(!app.use_nvim, "tests are pinned to the builtin editor");
+    app.use_nvim = true;
+    app.nvim_spawn = Some(std::thread::spawn(|| Err(anyhow::anyhow!("init.lua broke"))));
+    app.open_editor(false);
+    assert!(app.editor.as_ref().unwrap().is_builtin());
+    let message = app.message.take().unwrap();
+    assert!(message.contains("init.lua broke"), "{message}");
+    assert!(message.contains("nvim_user_config = false"), "{message}");
+    app.commit_editor();
+    app.open_editor(false); // would spawn a real nvim if it tried again
+    assert!(app.editor.as_ref().unwrap().is_builtin());
+    assert_eq!(app.message, None);
+    assert!(app.debug_report().contains("editor: builtin"));
+}
+
 #[test]
 fn runs_during_startup_are_queued_and_dropped_on_launch_failure() {
     let mut app = one_cell_app("defer");
@@ -303,6 +323,31 @@ fn space_runs_x_runs_all_ctrl_r_redoes() {
     assert_eq!(app.notebook.cells.len(), 2, "Ctrl+r redoes");
     app.on_key(key('X'));
     assert!(app.exec.follow, "run all follows");
+}
+
+/// The kernel starts before the first frame: its messages go behind a
+/// notice nobody has seen yet, instead of replacing it.
+#[test]
+fn kernel_start_messages_keep_an_unseen_notice_in_front() {
+    let path = std::env::temp_dir().join(format!("jotter-notice-{}.ipynb", std::process::id()));
+    let (tx, _rx) = mpsc::unbounded_channel();
+    let mut app = App::open(path.clone(), None, tx).unwrap();
+    let note = format!("new notebook — w creates {}", path.display());
+    assert_eq!(app.message.as_deref(), Some(note.as_str()));
+    app.show_kernel_starting();
+    assert_eq!(app.message, Some(format!("{note} · starting kernel 'python3'...")));
+    app.show_kernel_ready("python3", "/spec");
+    assert_eq!(app.message, Some(format!("{note} · kernel 'python3' ready (/spec)")));
+    // a restart later (R): a key cleared the message, only the kernel's own remain
+    app.on_key(key('j'));
+    app.show_kernel_starting();
+    assert_eq!(app.message.as_deref(), Some("starting kernel 'python3'..."));
+    app.show_kernel_ready("python3", "/spec");
+    assert_eq!(app.message.as_deref(), Some("kernel 'python3' ready (/spec)"));
+    // the start message is gone from the screen: ready replaces what is there
+    app.message = Some("saved".into());
+    app.show_kernel_ready("python3", "/spec");
+    assert_eq!(app.message.as_deref(), Some("kernel 'python3' ready (/spec)"));
 }
 
 #[test]

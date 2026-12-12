@@ -552,10 +552,15 @@ pub const HELP: &[(&str, &[(&str, &str)])] = &[
             ("Tab Shift+Tab", "completion: next / prev (also ↓ ↑)"),
             ("Enter", "completion: accept"),
             ("Ctrl+k", "split the cell at the cursor"),
-            ("h j k l w b e", "builtin: move (also 0 $ ^ gg G)"),
-            ("i a I A o O", "builtin: insert"),
-            ("x D dd yy p P", "builtin: delete / yank / put"),
-            ("u Ctrl+r", "builtin: undo / redo"),
+        ],
+    ),
+    (
+        "Builtin editor (with Neovim: Neovim's keys)",
+        &[
+            ("h j k l w b e", "move (also 0 $ ^ gg G)"),
+            ("i a I A o O", "insert"),
+            ("x D dd yy p P", "delete / yank / put"),
+            ("u Ctrl+r", "undo / redo"),
         ],
     ),
     (

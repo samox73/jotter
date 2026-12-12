@@ -150,16 +150,22 @@ impl App {
         };
         let source = cell.source.clone();
         let mut editor = self.make_backend(&source);
+        // an error from loading the user's nvim config: show it now, not on
+        // the first key
+        if let Some(notice) = editor.take_notice() {
+            self.message = Some(notice);
+        }
         if insert {
             let _ = editor.input(KeyEvent::new(KeyCode::Char('i'), KeyModifiers::NONE));
         }
         self.editor = Some(editor);
     }
 
-    /// Editor backend per config; any nvim failure falls back to the builtin
-    /// with a status message, so editing always works.
+    /// The editor backend: nvim when `use_nvim`, else the builtin. A failed
+    /// nvim start falls back to the builtin for the rest of the session, with
+    /// one status message, so editing always works.
     pub(super) fn make_backend(&mut self, source: &str) -> Backend {
-        if crate::config::get().editor != "nvim" {
+        if !self.use_nvim {
             return Backend::Builtin(Editor::new(source));
         }
         let key = self.cell_key();
@@ -185,7 +191,24 @@ impl App {
         match opened {
             Ok(cell) => Backend::Nvim(cell),
             Err(e) => {
-                self.message = Some(format!("nvim unavailable ({e:#}) — builtin editor"));
+                // not again this session: with a broken user config every
+                // attempt can wait the whole startup budget
+                self.use_nvim = false;
+                // a config that breaks the start is the user config's doing;
+                // a missing binary is not
+                let missing = e
+                    .downcast_ref::<std::io::Error>()
+                    .is_some_and(|e| e.kind() == std::io::ErrorKind::NotFound);
+                let way_out = if user_config && !missing {
+                    "nvim_user_config = false"
+                } else {
+                    r#"editor = "builtin""#
+                };
+                // the reason last: the status line cuts what doesn't fit
+                self.message = Some(format!(
+                    "nvim unavailable — builtin editor until restart; set {way_out} to avoid \
+                     this ({e:#})"
+                ));
                 Backend::Builtin(Editor::new(source))
             }
         }

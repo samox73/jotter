@@ -12,7 +12,7 @@ This tour assumes jOtter is [installed](/jotter/getting-started/installation/) a
 uv init --bare && uv add ipykernel numpy matplotlib
 ```
 
-<Clip name="first-notebook" caption="The whole tour in one clip" />
+<Clip name="first-notebook" caption="The main steps of the tour in one clip" />
 
 ## Open a new notebook
 
@@ -20,9 +20,9 @@ uv init --bare && uv add ipykernel numpy matplotlib
 jotter tour.ipynb
 ```
 
-The file doesn't exist yet, so jOtter starts an empty notebook with one code cell and says `new notebook — w creates tour.ipynb`. Nothing is written to disk until you save. At the bottom, the status line shows the kernel starting and then going idle.
+The file doesn't exist yet, so jOtter starts an empty notebook with one code cell and says `new notebook — w creates tour.ipynb` in the status line at the bottom. Nothing is written to disk until you save. Next to that message, the status line shows the kernel starting and, a moment later, `○ idle`.
 
-jOtter has two modes, like vim. In **notebook mode** keys act on whole cells: move, run, add, delete. In **edit mode** you type inside a cell. You start in notebook mode.
+jOtter has two modes, like vim. In **notebook mode** keys act on whole cells: move, run, add, delete. In **edit mode** you type inside a cell. You start in notebook mode: the status line shows `VIEW`.
 
 ## Write and run code
 
@@ -36,10 +36,10 @@ jOtter has two modes, like vim. In **notebook mode** keys act on whole cells: mo
    print("points:", len(x))
    ```
 
-2. Press <kbd>Shift</kbd>+<kbd>Enter</kbd>. The cell runs and `points: 200` appears below it. The gutter shows the execution count, `[1]`, and how long the run took. You are back in notebook mode.
+2. Press <kbd>Shift</kbd>+<kbd>Enter</kbd>. The cell runs and `points: 200` appears below it. The cell's header shows the execution count, `In [1]`, and how long the run took. You are back in notebook mode.
 
    <Aside type="note">
-   If your terminal can't tell <kbd>Shift</kbd>+<kbd>Enter</kbd> apart from <kbd>Enter</kbd>, press <kbd>Esc</kbd> and then <kbd>r</kbd>, which does the same thing. [Terminal setup](/jotter/getting-started/terminal-setup/) explains which terminals support it.
+   If your terminal can't tell <kbd>Shift</kbd>+<kbd>Enter</kbd> apart from <kbd>Enter</kbd>, press <kbd>Esc</kbd> twice (once to leave insert mode, once to leave the cell) and then <kbd>r</kbd>, which does the same thing. [Terminal setup](/jotter/getting-started/terminal-setup/) explains which terminals support it.
    </Aside>
 
 </Steps>
@@ -56,7 +56,7 @@ plt.show()
 
 Run it with <kbd>Shift</kbd>+<kbd>Enter</kbd>. The figure appears inline, right under the cell. In notebook mode, press <kbd>z</kbd><kbd>i</kbd> to view it fullscreen and any key to come back.
 
-While typing, try <kbd>Tab</kbd> after `np.`: a completion popup lists what `numpy` offers. <kbd>Shift</kbd>+<kbd>Tab</kbd> on a name shows its documentation. See [Completion and docs](/jotter/guides/completion/).
+While typing, a completion popup opens by itself after the `.` in `np.` and lists what `numpy` offers. Keep typing to narrow it down; <kbd>Tab</kbd> steps through the list and <kbd>Enter</kbd> accepts an entry. When the popup is closed, <kbd>Shift</kbd>+<kbd>Tab</kbd> on a name shows its documentation. See [Completion and docs](/jotter/guides/completion/).
 
 ## Add a markdown cell with math
 

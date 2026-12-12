@@ -67,6 +67,11 @@ def record-scene [name: string, repo: string, out: string, python_prefix: string
     mkdir $work
     # files only: a __pycache__ appears next to a notebook's helper module
     glob ($media | path join notebooks *) | where {|f| ($f | path type) == file } | each {|f| cp $f $work } | ignore
+    # scenes show the builtin editor unless they ask for Neovim with
+    # `config {editor: nvim}`: nvim is in the docs shell, so the default
+    # `editor = "auto"` would switch every clip to it
+    mkdir ($work | path join config jotter)
+    {editor: builtin} | to toml | save -f ($work | path join config jotter config.toml)
     # a project venv next to the notebooks, as the docs recommend: jotter
     # finds its kernel there (the pinned Python, linked in)
     let venv = $work | path join .venv

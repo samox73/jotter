@@ -1,9 +1,33 @@
 //! `~/.config/jotter/config.toml`, read once at startup into a global.
 //! Every field is optional; missing file means defaults.
 
-use std::{path::PathBuf, sync::OnceLock};
+use std::{ffi::OsStr, path::PathBuf, sync::OnceLock};
 
 use serde::{Deserialize, Serialize};
+
+/// The values of `editor`. An enum, so a typo such as `"neovim"` is a config
+/// error instead of silently meaning the builtin editor.
+#[derive(Deserialize, Serialize, Debug, Clone, Copy, PartialEq)]
+#[serde(rename_all = "lowercase")]
+pub enum EditorChoice {
+    Auto,
+    Nvim,
+    Builtin,
+}
+
+impl EditorChoice {
+    /// Whether to start Neovim. `Auto` looks for `nvim` in `path`, the value
+    /// of `PATH`; callers resolve this once at startup.
+    pub fn wants_nvim(self, path: Option<&OsStr>) -> bool {
+        match self {
+            Self::Nvim => true,
+            Self::Builtin => false,
+            Self::Auto => {
+                path.is_some_and(|p| std::env::split_paths(p).any(|d| d.join("nvim").is_file()))
+            }
+        }
+    }
+}
 
 #[derive(Deserialize, Serialize, Debug)]
 #[serde(default, deny_unknown_fields)]
@@ -48,14 +72,17 @@ pub struct Config {
     /// On a light terminal background, use `base16-ocean.light`, `InspiredGitHub` or `Solarized
     /// (light)`. See them all in the [theme gallery](/jotter/reference/themes/).
     pub theme: String,
-    /// The cell editor: `"builtin"`, jOtter's own vim-style editor, or `"nvim"`, an embedded
-    /// Neovim with your config and plugins that gives you the full Neovim editing model. The
-    /// Neovim backend is experimental; see [embedded Neovim](/jotter/guides/neovim/). If Neovim is
-    /// missing or crashes, jOtter falls back to the builtin editor.
-    pub editor: String,
-    /// With `editor = "nvim"`: load your Neovim config and plugins. jOtter sets `g:jotter = 1`
-    /// before your config runs, so you can skip plugins that make no sense inside a cell. Set to
-    /// `false` for a clean Neovim (`-u NONE`).
+    /// The cell editor. `"auto"`, the default, uses an embedded Neovim with your config and
+    /// plugins when `nvim` is on your `PATH`, and jOtter's own vim-style editor otherwise.
+    /// `"nvim"` asks for Neovim and says so in the status line when it can't start. `"builtin"`
+    /// always uses jOtter's own editor.
+    ///
+    /// If Neovim fails to start or crashes, jOtter falls back to the builtin editor for the rest
+    /// of the session. See [embedded Neovim](/jotter/guides/neovim/).
+    pub editor: EditorChoice,
+    /// When Neovim is the cell editor: load your Neovim config and plugins. jOtter sets
+    /// `g:jotter = 1` before your config runs, so you can skip plugins that make no sense inside a
+    /// cell. Set to `false` for a clean Neovim (`-u NONE`).
     pub nvim_user_config: bool,
     /// Python kernels: use IPython's Jedi completer for every completion. Jedi completes names
     /// from code that hasn't run yet, but is slow. When `false`, jOtter uses IPython's fast
@@ -101,7 +128,7 @@ impl Default for Config {
             max_output_rows: 15,
             autosave_secs: 30,
             theme: "base16-ocean.dark".into(),
-            editor: "builtin".into(),
+            editor: EditorChoice::Auto,
             nvim_user_config: true,
             jedi: false,
             complete_on_dot: true,
@@ -116,7 +143,13 @@ impl Default for Config {
 static CONFIG: OnceLock<Config> = OnceLock::new();
 
 pub fn get() -> &'static Config {
-    CONFIG.get_or_init(Config::default)
+    // unit tests never load a file: pin them to the builtin editor, so they
+    // don't depend on whether nvim is installed
+    #[cfg(test)]
+    let default = || Config { editor: EditorChoice::Builtin, ..Config::default() };
+    #[cfg(not(test))]
+    let default = Config::default;
+    CONFIG.get_or_init(default)
 }
 
 pub fn path() -> Option<PathBuf> {
@@ -158,5 +191,30 @@ mod tests {
         assert_eq!(c.max_output_rows, 30);
         assert_eq!(c.max_image_rows, 0); // default kept
         assert!(toml::from_str::<Config>("max_outpt_rows = 30").is_err()); // typo caught
+    }
+
+    #[test]
+    fn editor_is_auto_by_default_and_a_typo_is_an_error() {
+        assert_eq!(Config::default().editor, EditorChoice::Auto);
+        let c: Config = toml::from_str(r#"editor = "nvim""#).unwrap();
+        assert_eq!(c.editor, EditorChoice::Nvim);
+        let err = toml::from_str::<Config>(r#"editor = "neovim""#).unwrap_err().to_string();
+        assert!(err.contains("neovim") && err.contains("builtin"), "{err}");
+    }
+
+    /// `auto` in both directions: `nvim` on `PATH` means Neovim, none means builtin.
+    #[test]
+    fn auto_uses_nvim_only_when_it_is_on_path() {
+        let dir = std::env::temp_dir().join(format!("jotter-path-{}", std::process::id()));
+        std::fs::create_dir_all(&dir).unwrap();
+        std::fs::write(dir.join("nvim"), "").unwrap();
+        let with = std::env::join_paths([std::env::temp_dir().join("no-such-dir"), dir.clone()]);
+        let with = with.unwrap();
+        assert!(EditorChoice::Auto.wants_nvim(Some(&with)));
+        assert!(!EditorChoice::Auto.wants_nvim(Some(OsStr::new(""))));
+        assert!(!EditorChoice::Auto.wants_nvim(None));
+        assert!(EditorChoice::Nvim.wants_nvim(None));
+        assert!(!EditorChoice::Builtin.wants_nvim(Some(&with)));
+        std::fs::remove_dir_all(&dir).ok();
     }
 }

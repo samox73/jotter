@@ -1,6 +1,6 @@
 ---
 title: "Troubleshooting"
-description: "Fixes for the problems people run into most: kernels, images, keys and the Neovim backend."
+description: "Fixes for the problems people run into most: kernels, images, keys and the embedded Neovim."
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
@@ -54,7 +54,7 @@ Images are scaled down to the window's width, unless you switched the cell to pi
 
 ## Shift+Enter inserts a line instead of running
 
-Your terminal doesn't support the kitty keyboard protocol, so it sends plain <kbd>Enter</kbd>. Press <kbd>Esc</kbd> and then <kbd>r</kbd>, which runs the cell and advances, or <kbd>Space</kbd> to run it in place. WezTerm users can set `enable_kitty_keyboard = true`.
+Your terminal doesn't support the kitty keyboard protocol, so it sends plain <kbd>Enter</kbd>. Leave the cell with <kbd>Esc</kbd> (twice from insert mode) and then press <kbd>r</kbd>, which runs the cell and advances, or <kbd>Space</kbd> to run it in place. WezTerm users can set `enable_kitty_keyboard = true`.
 
 ## Text selection doesn't work
 
@@ -72,11 +72,21 @@ Completion after a `.`, the signature popup and <kbd>Shift</kbd>+<kbd>Tab</kbd> 
 
 The status line says `config ignored (…): …` when `config.toml` has a syntax error or an unknown key. The message names the problem; every setting falls back to its default until you fix it. The valid keys are listed in [Configuration](/jotter/reference/configuration/).
 
-## Neovim backend problems
+## Neovim problems
 
-- **`nvim unavailable — builtin editor`**: Neovim isn't on your `PATH`, or it failed to start. jOtter uses the builtin editor instead.
+- **`nvim unavailable — builtin editor until restart; set … to avoid this (…)`**: Neovim failed to start. jOtter uses the builtin editor for the rest of the session and doesn't try again. The message names the setting that avoids it: `nvim_user_config = false` when your Neovim config was loaded, `editor = "builtin"` otherwise. The reason is in the brackets at the end; if the status line cuts it off, press <kbd>L</kbd> to read the whole message.
+- **`nvim backend lost (…) — builtin editor`**: Neovim exited while you were editing. Your text is kept and the cell continues in the builtin editor.
+- **`nvim: …`**: an error from Neovim itself, for example from one of your mappings.
 - **A plugin's window was closed and the status line says so**: the plugin opened a window, which jOtter can't draw. Guard it with `vim.g.jotter`; see [Embedded Neovim](/jotter/guides/neovim/#your-config-and-plugins).
-- **Editing feels slow, or a key does nothing**: a plugin may be blocking on a prompt. Try `nvim_user_config = false` to rule out your config.
+- **Editing feels slow, or a key does nothing**: see [When your config misbehaves](/jotter/guides/neovim/#when-your-config-misbehaves).
+
+## I don't want Neovim
+
+Set `editor = "builtin"` in your config (`jotter config` opens it). jOtter then never starts Neovim.
+
+## jOtter started using my Neovim config after the upgrade
+
+Since 0.8.0 the default is `editor = "auto"`: Neovim is the cell editor whenever `nvim` is on your `PATH`, with your own config and plugins. For the old behaviour, set `editor = "builtin"`. To keep Neovim but without your config, set `nvim_user_config = false`. If only some plugins get in the way, guard them with [`vim.g.jotter`](/jotter/guides/neovim/#your-config-and-plugins).
 
 ## Reading the log
 
