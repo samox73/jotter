@@ -43,6 +43,8 @@ commit_preprocessors = [
   { pattern = '^macOS test harness and 0.6.0 test report \(#8\)', replace = "docs: test harness and 0.6.0 test report for macOS (#8)" },
   # typo in a pushed title
   { pattern = '^fix: shift-tab only shows doc wihout completion window open', replace = "fix: Shift+Tab shows docs only while the completion popup is closed" },
+  # b6a17cc: the note didn't name the way to still start there
+  { pattern = 'BREAKING CHANGE: jOtter no longer starts in terminals without an image protocol\.', replace = "BREAKING CHANGE: jOtter no longer starts in terminals without an image protocol; pass `--no-images` to run there without pictures." },
   # cf6bf7f has no body: name the keys, and the ones that changed meaning
   { pattern = '^feat: support home/end/pgup/pgdn', replace = "feat!: page keys in notebook mode: PgUp / PgDn, Ctrl+f / Ctrl+b, Ctrl+d / Ctrl+u, Home / End\n\nBREAKING CHANGE: Ctrl+f, Ctrl+b and Ctrl+u used to act as plain f (format), b (new cell) and u (undo) in notebook mode." },
 ]

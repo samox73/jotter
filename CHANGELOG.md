@@ -8,7 +8,7 @@ Every release of jOtter. The same notes are on each [GitHub release](https://git
 
 - Help scrolls and filters; large overlays take the whole screen ([482c57c](https://github.com/samox73/jotter/commit/482c57c94d5f8310023831a089eaf5e71bea788e))
 - **Breaking:** Require a terminal with a graphics protocol ([b6a17cc](https://github.com/samox73/jotter/commit/b6a17cc060900d566f0ea243b06891dc8b9dddfe))
-  jOtter no longer starts in terminals without an image protocol.
+  jOtter no longer starts in terminals without an image protocol; pass `--no-images` to run there without pictures.
 - Copy cell output (text only) with Y (#25) ([9f4e202](https://github.com/samox73/jotter/commit/9f4e20241379ea9770e05564325b476e5917dace))
 - Show kernel stderr in the log viewer ([9b36842](https://github.com/samox73/jotter/commit/9b368424b58e97e60a9060fa80074fa33d50ba3a))
 - Add wrap-line toggle (w) to log pane and make it scrollable horizontally ([4dda5e3](https://github.com/samox73/jotter/commit/4dda5e33281db1c51a5705794d9db6c76d5a916b))
