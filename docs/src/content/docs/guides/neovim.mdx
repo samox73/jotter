@@ -8,17 +8,17 @@ import Clip from '../../../components/Clip.astro';
 
 <Clip name="neovim" caption="A text object, visual mode and undo, inside a cell" />
 
-With `editor = "nvim"` in your [config](/jotter/reference/configuration/#editor), jOtter runs a hidden `nvim --embed` in the background and hands it every key you type in a cell. Neovim does the editing; jOtter still draws everything. You get Neovim's full editing: operators and text objects (`dw`, `ci(`), visual modes, counts, registers, macros, `.` repeat and your own mappings.
+When `nvim` is on your `PATH`, jOtter uses it as the cell editor automatically: it runs a hidden `nvim --embed` in the background and hands it every key you type in a cell. Neovim does the editing; jOtter still draws everything. You get Neovim's full editing: operators and text objects (`dw`, `ci(`), visual modes, counts, registers, macros, `.` repeat and your own mappings.
+
+Without Neovim, jOtter uses its [builtin editor](/jotter/guides/editing/#the-builtin-editor) and says nothing about it. The [`editor`](/jotter/reference/configuration/#editor) option changes this:
 
 ```toml title="~/.config/jotter/config.toml"
-editor = "nvim"
+editor = "builtin"          # never use Neovim
+# editor = "nvim"           # ask for Neovim: a message tells you when it can't start
+# nvim_user_config = false  # Neovim, but without your config and plugins
 ```
 
-Neovim must be on your `PATH`. If it's missing, or it crashes, jOtter switches to the builtin editor and says so in the status line. Text you were typing is kept.
-
-<Aside type="caution">
-The Neovim backend is **experimental**. It works well for editing, but plugins that open windows are not supported (see below).
-</Aside>
+If Neovim fails to start or crashes, jOtter switches to the builtin editor for the rest of the session and says so in the status line. Text you were typing is kept. Press <kbd>D</kbd> in notebook mode to see which editor is in use.
 
 ## How it behaves
 
@@ -59,3 +59,12 @@ jOtter only shows the cell's text. Neovim runs without a user interface attached
 If such a plugin opens a window anyway, jOtter notices right after the key, closes the window, returns to the cell and says so in the status line. Your cell text is never touched, but the plugin's action is lost. Popups that don't take focus, such as nvim-cmp's completion menu, are simply invisible. jOtter's own [completion](/jotter/guides/completion/) works with this backend.
 
 The fix for all of these is the `vim.g.jotter` guard above.
+
+## When your config misbehaves
+
+Your config was written for a full Neovim, and some of it may not fit inside a cell. To find out whether your config is the cause, set `nvim_user_config = false` and try again.
+
+- **The first edit takes a long time.** Neovim starts in the background when the notebook opens, and the first edit waits until your config has loaded. A plugin manager that installs or updates plugins at startup is the usual cause. If Neovim hasn't answered after 10 seconds, jOtter gives up on it and uses the builtin editor until you restart.
+- **A key does nothing, and the status line says `nvim is busy`.** Neovim is blocked, most often by a plugin waiting for an answer to a prompt that jOtter can't show. Your keys are queued and the cell catches up with the next key.
+- **A key reports an error.** Errors from Neovim, for example from a mapping that fails, appear in the status line as `nvim: …`. After a multi-line error such as a Lua traceback, Neovim pauses for about a second, so the message comes with your next key. Other messages and warnings are not shown yet.
+- **A plugin's window was closed.** See [What isn't drawn](#what-isnt-drawn).

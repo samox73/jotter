@@ -1,5 +1,5 @@
 //! Embedded `nvim --embed --headless` as the cell editor's modal engine
-//! (experiment; `editor = "nvim"` in config.toml). jotter keeps rendering
+//! (`editor = "auto"` or `"nvim"` in config.toml). jotter keeps rendering
 //! everything — nvim owns buffer text, cursor, mode, registers, and macros.
 //!
 //! Keys go in via `nvim_input`; state comes back with one deferred
@@ -185,7 +185,7 @@ impl Backend {
         }
     }
 
-    /// Status message from the backend (nvim closed a foreign window).
+    /// Status message from the backend (an nvim error, a closed foreign window).
     pub fn take_notice(&mut self) -> Option<String> {
         match self {
             Backend::Builtin(_) => None,
@@ -497,7 +497,7 @@ pub struct NvimCell {
     /// nvim buffer number of this cell (`bufnr()`), to notice when a plugin
     /// switched away from it.
     bufnr: u64,
-    /// One-shot status message for jotter (a foreign window was closed).
+    /// One-shot status message for jotter (an nvim error, a closed foreign window).
     notice: Option<String>,
 }
 
@@ -651,7 +651,16 @@ impl NvimCell {
                 let v = self.session.req("nvim_eval", vec![self.state_expr().into()])?;
                 self.apply_state(v)
             }
-            Ok(v) => self.apply_state(v),
+            Ok(v) => {
+                // no UI is attached, so a failing mapping or command would
+                // show nothing: report the error, once
+                let err = v.as_array().and_then(|a| a.get(5)).and_then(|e| e.as_str());
+                if let Some(line) = err.and_then(|e| e.lines().find(|l| !l.trim().is_empty())) {
+                    self.notice = Some(format!("nvim: {}", line.trim()));
+                    let _ = self.session.cmd("let v:errmsg = ''");
+                }
+                self.apply_state(v)
+            }
             Err(e) => {
                 // Deferred requests queue while nvim sits in a blocking prompt
                 // (hit-enter after an error, ...). nvim_get_mode is answered
@@ -671,12 +680,12 @@ impl NvimCell {
     }
 
     /// The per-key state query: the cell buffer's text (by number, never
-    /// "whatever is current"), cursor, mode, cmdline, visual anchor, and
-    /// where nvim actually is (for `is_foreign`).
+    /// "whatever is current"), cursor, mode, cmdline, visual anchor, the
+    /// last error message, and where nvim actually is (for `is_foreign`).
     fn state_expr(&self) -> String {
         format!(
             "[getbufline({}, 1, '$'), getpos('.'), mode(1), getcmdtype() .. getcmdline(), \
-             getpos('v'), bufnr('%'), win_gettype()]",
+             getpos('v'), v:errmsg, bufnr('%'), win_gettype()]",
             self.bufnr
         )
     }
@@ -829,6 +838,36 @@ mod tests {
         std::thread::sleep(Duration::from_millis(800));
         c.feed("").expect("the session survived");
         assert_eq!((c.lines[0].as_str(), c.mode.as_str()), ("keep me", "n"));
+    }
+
+    /// No UI is attached, so an error reaches the user only through
+    /// `v:errmsg`: a failing Lua mapping, `vim.notify` at error level and a
+    /// bad command each give one notice. `cargo test -- --ignored nvim_errors`.
+    #[test]
+    #[ignore = "spawns a real nvim"]
+    fn nvim_errors_become_notices() {
+        let session = NvimSession::spawn(false).expect("spawn nvim");
+        let mut c = NvimCell::open(session, "errors", "x", "").expect("open");
+        assert_eq!(c.take_notice(), None);
+        c.session.cmd("nnoremap Q <Cmd>lua error('boom')<CR>").unwrap();
+        for (keys, want) in [
+            ("Q", "boom"),
+            (":lua vim.notify('loud', vim.log.levels.ERROR)<CR>", "loud"),
+            (":nosuchcommand<CR>", "E492"),
+        ] {
+            // a multi-line message (the Lua error and its traceback) makes
+            // nvim wait a second when no UI is attached: busy until then, and
+            // the notice comes with the next key
+            if c.feed(keys).is_err() {
+                std::thread::sleep(Duration::from_millis(1200));
+                c.feed("").unwrap();
+            }
+            let notice = c.take_notice().unwrap_or_default();
+            assert!(notice.starts_with("nvim: ") && notice.contains(want), "{keys}: {notice:?}");
+            c.feed("l").unwrap();
+            assert_eq!(c.take_notice(), None, "{keys}: shown once");
+        }
+        assert_eq!((c.lines[0].as_str(), c.mode.as_str()), ("x", "n"));
     }
 
     /// Without the user config (-u NONE) the cell's filetype still loads its

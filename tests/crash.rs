@@ -40,7 +40,9 @@ fn a_panic_restores_the_terminal_and_autosaves() {
     let dir = std::env::temp_dir().join(format!("jotter-crash-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("state")).unwrap();
-    std::fs::create_dir_all(dir.join("config")).unwrap();
+    // pinned: the default `editor = "auto"` would start nvim where it is installed
+    std::fs::create_dir_all(dir.join("config/jotter")).unwrap();
+    std::fs::write(dir.join("config/jotter/config.toml"), "editor = \"builtin\"\n").unwrap();
     let nb = dir.join("nb.ipynb");
     std::fs::write(
         &nb,

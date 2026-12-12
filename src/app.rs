@@ -329,8 +329,11 @@ pub struct App {
     pub dirty: bool,
     /// Some(_) while a cell is being edited.
     pub editor: Option<Backend>,
-    /// Embedded nvim (editor = "nvim"), spawned lazily on first cell edit and
-    /// parked here between edits so per-cell buffers keep their undo history.
+    /// Neovim is the cell editor: decided from `editor` once at startup, and
+    /// cleared for the session when it fails to start.
+    use_nvim: bool,
+    /// The embedded nvim, parked here between edits so per-cell buffers keep
+    /// their undo history.
     nvim: Option<NvimSession>,
     /// The first session, started in the background when the notebook opens
     /// so the first edit doesn't wait for the user's nvim config to load.
@@ -387,6 +390,8 @@ impl App {
     ) -> Result<Self> {
         let is_new = !path.exists();
         let notebook = if is_new { Notebook::new_empty() } else { Notebook::open(&path)? };
+        // looked up once, here, not on every cell entry
+        let use_nvim = crate::config::get().editor.wants_nvim(std::env::var_os("PATH").as_deref());
         let kernel_name = kernel_override
             .or_else(|| {
                 notebook
@@ -427,8 +432,9 @@ impl App {
             keyboard_protocol: false,
             dirty: false,
             editor: None,
+            use_nvim,
             nvim: None,
-            nvim_spawn: (crate::config::get().editor == "nvim").then(|| {
+            nvim_spawn: use_nvim.then(|| {
                 let user_config = crate::config::get().nvim_user_config;
                 std::thread::spawn(move || NvimSession::spawn(user_config))
             }),
@@ -625,7 +631,8 @@ impl App {
         out += &format!(
             "editor: {} · graphics: {} · keys: {}\n",
             match &self.editor {
-                None => "closed".to_string(),
+                // closed: the one the next edit gets
+                None => format!("{} (closed)", if self.use_nvim { "nvim" } else { "builtin" }),
                 Some(e) => format!(
                     "{} {:?} cursor {:?}",
                     if e.is_builtin() { "builtin" } else { "nvim" },

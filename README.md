@@ -20,7 +20,7 @@ Open, edit and run real `.ipynb` notebooks in your terminal, with vim keys, inli
 
 - **Your notebooks, untouched:** opens and saves `.ipynb` losslessly, byte for byte like Jupyter, so collaborators on JupyterLab never notice. Keeps notebooks as `.py` scripts (jupytext's percent format) too, so outputs never reach git.
 - **Plots and math in the terminal:** matplotlib figures inline (kitty graphics, sixel, iTerm2), drawn in your terminal's colours, and LaTeX rendered without a TeX install.
-- **Vim keys everywhere:** a modal cell editor, or an embedded Neovim with your own config.
+- **Vim keys everywhere:** cells are edited in an embedded Neovim with your own config, or in a builtin vim-style editor when Neovim isn't installed.
 - **Any kernel:** finds your project's venv, uv, conda or pixi environment on its own.
 - **Hard to lose work:** atomic saves, autosave and crash recovery, and no silent overwrites.
 

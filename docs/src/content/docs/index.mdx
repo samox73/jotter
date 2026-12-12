@@ -38,7 +38,7 @@ import Clip from '../../components/Clip.astro';
     Redraws take well under a millisecond. Cells are rendered once and cached, so holding a key down is a non-event, even in long notebooks full of plots.
   </Card>
   <Card title="Vim keys everywhere" icon="pencil">
-    Move between cells with `j`/`k`, edit with a modal editor, or let an embedded Neovim with your own config drive cell editing.
+    Move between cells with `j`/`k` and edit them in an embedded Neovim with your own config, or in the builtin vim-style editor when Neovim isn't installed.
   </Card>
   <Card title="Plots and math in the terminal" icon="seti:image">
     matplotlib figures render inline through the kitty graphics protocol, and `$…$` math renders as real equations. No TeX installation needed.
@@ -90,6 +90,6 @@ All options, including Alpine and aarch64, are in the [installation guide](/jott
   <LinkCard title="Your first notebook" description="Create a notebook, run code, make a plot, save. Five minutes." href="/jotter/getting-started/first-notebook/" />
   <LinkCard title="Keybindings" description="Every key, on one page." href="/jotter/reference/keybindings/" />
   <LinkCard title="Terminal setup" description="Get inline images and every key working in your terminal." href="/jotter/getting-started/terminal-setup/" />
-  <LinkCard title="Configuration" description="Themes, image sizes, autosave and the Neovim backend." href="/jotter/reference/configuration/" />
+  <LinkCard title="Configuration" description="Themes, image sizes, autosave and the cell editor." href="/jotter/reference/configuration/" />
   <LinkCard title="Compared with other tools" description="euporie, jpterm, jupyter-console and Neovim plugins: what each does best." href="/jotter/help/comparison/" />
 </CardGrid>

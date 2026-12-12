@@ -107,7 +107,7 @@ fn configuration() -> String {
     for (name, ty, doc) in config_fields() {
         let ty = match ty {
             "bool" => "boolean",
-            "String" => "string",
+            "String" | "EditorChoice" => "string",
             "f32" => "number",
             _ => "integer",
         };

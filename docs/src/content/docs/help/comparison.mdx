@@ -23,7 +23,7 @@ The other tools' columns describe their current releases as of October 2026, fro
 | LaTeX math | Yes | Yes | No | No | Through `pnglatex` |
 | HTML outputs, DataFrame tables | Text version | Yes, own HTML renderer | Text version | Text version | Opens a browser |
 | ipywidgets | No | Yes | Its own widget system (ypywidgets) | No | Not documented |
-| Editing | Vim-style editor, or an embedded Neovim with your config | Vim, Emacs or Micro keys | Jupyter-style modes, arrow keys | Vi or Emacs line editing | Neovim |
+| Editing | An embedded Neovim with your config, or a builtin vim-style editor | Vim, Emacs or Micro keys | Jupyter-style modes, arrow keys | Vi or Emacs line editing | Neovim |
 | Completion | From the kernel, with signature help | From the kernel; optional language server | Not documented | From the kernel | Your Neovim setup (LSP) |
 | Several notebooks at once | No, one per terminal | Tabs and tiling | Not documented | n/a | Neovim buffers |
 | Saving an unchanged notebook | Byte-identical to Jupyter's own output | Not documented | Not documented | n/a | Depends on jupytext |
@@ -69,7 +69,7 @@ jOtter does less, differently:
 - **Faster.** 18 to 20 times faster to open a notebook, about a fifth of the work per keypress, and a quarter or less of the memory (see [Speed](#speed)).
 - **One binary.** jOtter is written in Rust and installs as a single static binary, a distribution package or a Nix package; it needs no Python environment of its own. Python is only needed in the kernel, as with every tool here.
 - **Notebooks stay byte-identical.** jOtter writes the same JSON layout as Jupyter's own `nbformat` library and keeps every field it doesn't use, so opening and saving a notebook changes nothing that JupyterLab or `git diff` would see. See [notebook compatibility](/jotter/reference/nbformat/).
-- **Real Neovim.** Besides its own vim-style editor, jOtter can embed Neovim with your configuration and plugins as the cell editor. See [embedded Neovim](/jotter/guides/neovim/).
+- **Real Neovim.** When Neovim is installed, jOtter embeds it with your configuration and plugins as the cell editor; its own vim-style editor is the fallback. See [embedded Neovim](/jotter/guides/neovim/).
 - **Data safety.** Atomic saves, autosave outside your repository, crash recovery, and a warning instead of a silent overwrite when the file changed on disk. See [data safety](/jotter/guides/data-safety/).
 
 ## jpterm (and nbterm)

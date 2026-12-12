@@ -100,10 +100,11 @@ export def still [name: string] {
 }
 
 # Write jotter's config.toml for this scene; call it before starting jotter.
+# The builtin editor unless `settings` names another (see record.nu).
 export def config [settings: record] {
     let dir = $env.XDG_CONFIG_HOME | path join jotter
     mkdir $dir
-    $settings | to toml | save -f ($dir | path join config.toml)
+    {editor: builtin} | merge $settings | to toml | save -f ($dir | path join config.toml)
 }
 
 # kill -9 the jotter running in this scene's terminal (a simulated crash).

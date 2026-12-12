@@ -1,6 +1,6 @@
 ---
 title: "Editing cells"
-description: "The modal cell editor: notebook mode, edit mode, and the vim keys the builtin editor understands."
+description: "Notebook mode and edit mode, which cell editor you get, and the vim keys the builtin editor understands."
 ---
 
 import { Aside, Steps, Tabs, TabItem } from '@astrojs/starlight/components';
@@ -24,9 +24,16 @@ Leaving the cell keeps your changes in the notebook (it isn't saved to disk unti
 
 As in vim, <kbd>:</kbd> opens a command line, both in notebook mode and in the editor's normal mode: `:w` saves (and keeps you in the cell), `:q` leaves the cell, `:wq` does both. In notebook mode `:q` quits jOtter and `:5` jumps to cell 5. The matching commands are listed below the line as you type; <kbd>Tab</kbd> and <kbd>Shift</kbd>+<kbd>Tab</kbd> step through them, and through the installed kernels after `:kernel `. See [all commands](/jotter/reference/keybindings/#commands). <kbd>Shift</kbd>+<kbd>Enter</kbd> and <kbd>Ctrl</kbd>+<kbd>Enter</kbd> work inside the editor too: they leave the cell and run it.
 
+## Which editor do I get
+
+- **Neovim**, if `nvim` is on your `PATH`. jOtter embeds it with your own config and plugins, so every key inside a cell is Neovim's. See [Embedded Neovim](/jotter/guides/neovim/).
+- **The builtin editor** otherwise, or always with `editor = "builtin"` in your [config](/jotter/reference/configuration/#editor).
+
+Everything above this section, and [completion](/jotter/guides/completion/), works the same in both. Press <kbd>D</kbd> in notebook mode to see which one is in use.
+
 ## The builtin editor
 
-The default editor covers the vim keys you use most:
+The builtin editor covers the vim keys you use most:
 
 | Keys | Does |
 | --- | --- |
@@ -45,7 +52,7 @@ In insert mode, <kbd>Tab</kbd> inserts four spaces, or opens [completion](/jotte
 
 The builtin editor deliberately stops there: no counts, no text objects, no visual mode, no macros. For those, you have two options:
 
-- Set `editor = "nvim"` and an [embedded Neovim](/jotter/guides/neovim/) handles all cell editing, with your own config.
+- Install Neovim, and the [embedded Neovim](/jotter/guides/neovim/) handles all cell editing, with your own config.
 - Press <kbd>Ctrl</kbd>+<kbd>g</kbd> in notebook mode to edit the cell in [your `$EDITOR`](/jotter/guides/external-editor/).
 
 ## Formatting
