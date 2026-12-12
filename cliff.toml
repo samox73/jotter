@@ -21,6 +21,8 @@ First release.
 
 {% for commit in commits %}\
 - {% if commit.breaking %}**Breaking:** {% endif %}{% if commit.scope %}**{{ commit.scope }}:** {% endif %}{{ commit.message | split(pat="\n") | first | upper_first }} ([{{ commit.id | truncate(length=7, end="") }}](https://github.com/samox73/jotter/commit/{{ commit.id }}))
+{% if commit.breaking and commit.breaking_description and commit.breaking_description != commit.message %}{{ "  " }}{{ commit.breaking_description | split(pat="\n") | join(sep=" ") | upper_first | replace(from="JOtter", to="jOtter") }}
+{% endif %}\
 {% endfor %}\
 {% endfor %}
 """
@@ -41,6 +43,8 @@ commit_preprocessors = [
   { pattern = '^macOS test harness and 0.6.0 test report \(#8\)', replace = "docs: test harness and 0.6.0 test report for macOS (#8)" },
   # typo in a pushed title
   { pattern = '^fix: shift-tab only shows doc wihout completion window open', replace = "fix: Shift+Tab shows docs only while the completion popup is closed" },
+  # cf6bf7f has no body: name the keys, and the ones that changed meaning
+  { pattern = '^feat: support home/end/pgup/pgdn', replace = "feat!: page keys in notebook mode: PgUp / PgDn, Ctrl+f / Ctrl+b, Ctrl+d / Ctrl+u, Home / End\n\nBREAKING CHANGE: Ctrl+f, Ctrl+b and Ctrl+u used to act as plain f (format), b (new cell) and u (undo) in notebook mode." },
 ]
 commit_parsers = [
   { message = "^feat", group = "<!-- 0 -->Features" },
