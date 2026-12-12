@@ -2,6 +2,51 @@
 
 Every release of jOtter. The same notes are on each [GitHub release](https://github.com/samox73/jotter/releases).
 
+## 0.8.0 (2026-12-12)
+
+### Features
+
+- Help scrolls and filters; large overlays take the whole screen ([482c57c](https://github.com/samox73/jotter/commit/482c57c94d5f8310023831a089eaf5e71bea788e))
+- **Breaking:** Require a terminal with a graphics protocol ([b6a17cc](https://github.com/samox73/jotter/commit/b6a17cc060900d566f0ea243b06891dc8b9dddfe))
+  jOtter no longer starts in terminals without an image protocol.
+- Copy cell output (text only) with Y (#25) ([9f4e202](https://github.com/samox73/jotter/commit/9f4e20241379ea9770e05564325b476e5917dace))
+- Show kernel stderr in the log viewer ([9b36842](https://github.com/samox73/jotter/commit/9b368424b58e97e60a9060fa80074fa33d50ba3a))
+- Add wrap-line toggle (w) to log pane and make it scrollable horizontally ([4dda5e3](https://github.com/samox73/jotter/commit/4dda5e33281db1c51a5705794d9db6c76d5a916b))
+- **Breaking:** Size images as jupyterlab does ([4e69f51](https://github.com/samox73/jotter/commit/4e69f51225684214cfc0f537b5502fd25b35566f))
+  Plots are larger now; set image_scale = 1 and max_image_rows = 18 for the old sizing.
+- New figure_format option sets matplotlib's figure format via kernel hook on start ([8c1a993](https://github.com/samox73/jotter/commit/8c1a993f8d4b052b41bcd2cd36801afd31a38bdb))
+- Jotter config opens the config file in $EDITOR ([1d85bd2](https://github.com/samox73/jotter/commit/1d85bd2ae3745e285633cd6a8b4867d528db6cbe))
+- Load user grammars and honour the kernel's lexer hint (#18) ([8489ff1](https://github.com/samox73/jotter/commit/8489ff1931c762291d6e03a1a93d84f9a448f444))
+- Switch kernel live with ':kernel' command (#32) ([cd12cc6](https://github.com/samox73/jotter/commit/cd12cc658fbb19a34e95cfaf5fbfcfa78389bb56))
+- Add command-line completion (#33) ([2012702](https://github.com/samox73/jotter/commit/20127023e11e82edbf9d818e4907edb5913fa8f0))
+- Change the output row limit live with ':rows' ([04ff6cc](https://github.com/samox73/jotter/commit/04ff6cc62f75fd793634c6f26e6d29a096121ba2))
+- **Breaking:** Page keys in notebook mode: PgUp / PgDn, Ctrl+f / Ctrl+b, Ctrl+d / Ctrl+u, Home / End ([cf6bf7f](https://github.com/samox73/jotter/commit/cf6bf7f88803bf3bd0e6516477076f078c0a6fd5))
+  Ctrl+f, Ctrl+b and Ctrl+u used to act as plain f (format), b (new cell) and u (undo) in notebook mode.
+- **Breaking:** Remove the deprecated split keys ctrl+\ and ctrl+4 ([2b002eb](https://github.com/samox73/jotter/commit/2b002eb0a6b7e29b01eb69581ac209bf13172880))
+- **Breaking:** Use Neovim as the cell editor when it is installed ([0a5861f](https://github.com/samox73/jotter/commit/0a5861fc85c4ee39ef9c627c64e1c4df43c9b061))
+  With Neovim installed and no `editor` line in config.toml, cells are now edited in Neovim with your own config and plugins. Set `editor = "builtin"` for the old behaviour, or `nvim_user_config = false` for Neovim without your config.
+
+### Bug fixes
+
+- Zi enlarges small figures to fit the screen ([337a61f](https://github.com/samox73/jotter/commit/337a61f622c122af150c32cea7af71706da262a8))
+- Show stderr apart from stdout ([489398f](https://github.com/samox73/jotter/commit/489398fe75aac48c4f48a98e912389eaaee1199e))
+- Keep hidden flags out of the shell completions ([340c8c0](https://github.com/samox73/jotter/commit/340c8c0602237b67059b98ff1b692f4dd8fa1d10))
+- Help keeps its size while it is filtered ([cd81c14](https://github.com/samox73/jotter/commit/cd81c1497353937a81116441113263763ec57898))
+- Recovery prompt no longer counts differing cells ([38052bc](https://github.com/samox73/jotter/commit/38052bc46feb8c93c6b3438279d5bea817281ab1))
+- A picture in a white frame keeps its colours ([5211f09](https://github.com/samox73/jotter/commit/5211f0904e70d7d664a87b2287b9989169c516c1))
+- Plots are no longer blurred by a slight stretch in kitty ([b0d1c6e](https://github.com/samox73/jotter/commit/b0d1c6e78bb3f5825ebdaf4b28a806cc71a37bfe))
+- Load ftplugins when nvim_user_config is false (#31) ([cc927f8](https://github.com/samox73/jotter/commit/cc927f85f5c125d0f4e821f8994429f3e1a4ba7a))
+- Wrap the startup kitty image clear for tmux ([3f2ea39](https://github.com/samox73/jotter/commit/3f2ea3939e8c3949f85b2ffa2b8ce1553bc673ee))
+- Get Shift+Enter under tmux with csi-u extended keys ([5d90407](https://github.com/samox73/jotter/commit/5d90407c38347928af6adc3d0b159d25a1f95611))
+- Start kitty image ids at a per-process offset ([0546a5a](https://github.com/samox73/jotter/commit/0546a5a681438abdb74c0020dd804166c4f4c7f8))
+- Supersede duplicate executions ([9ffc9e2](https://github.com/samox73/jotter/commit/9ffc9e2de8e7b89818f0844023aa06470e421339))
+- Supply a temporary home dir for tests in flake ([424e145](https://github.com/samox73/jotter/commit/424e145eb9ef19c8f0fa8599351a72561bb8ef2a))
+- Unwrap neovim lines ([b83716c](https://github.com/samox73/jotter/commit/b83716cc3e3a6ca2e44ac702957f6ed18dfd6a95))
+
+### Documentation
+
+- Track the status of the macOS findings in the report ([78d160a](https://github.com/samox73/jotter/commit/78d160ae78ad80fbb286cea46b2ec7903736981a))
+
 ## 0.7.0 (2026-11-19)
 
 ### Features
