@@ -205,6 +205,17 @@ fn images_show_at_their_size_fitted_to_the_width() {
     // kitty fills whole cells: padded to them, never stretched
     let padded = pad_to_cells(image(), ratatui::layout::Size::new(54, 19), FontSize::new(12, 26));
     assert_eq!((padded.width(), padded.height()), (648, 494));
+    // centred, its pixels untouched (half-transparent ones too), the rest clear
+    let mut small = image::RgbaImage::new(3, 2);
+    small.pixels_mut().zip(1..).for_each(|(p, i)| *p = image::Rgba([10 * i, 200, 7, 40 * i]));
+    let size = ratatui::layout::Size::new(1, 1);
+    let padded = pad_to_cells(small.clone().into(), size, FontSize::new(6, 5)).to_rgba8();
+    assert_eq!(padded.dimensions(), (6, 5));
+    for (x, y, p) in padded.enumerate_pixels() {
+        let inside = (1..4).contains(&x) && (1..3).contains(&y);
+        let want = if inside { *small.get_pixel(x - 1, y - 1) } else { image::Rgba([0; 4]) };
+        assert_eq!(*p, want, "at {x},{y}");
+    }
 
     // the row cap, when set, applies after the width
     assert_eq!(fit_px((640, 480), 0, 0), (640, 480));

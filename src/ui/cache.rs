@@ -824,9 +824,15 @@ pub(super) fn pad_to_cells(
         return img;
     }
     let (w, h) = (w.max(img.width()), h.max(img.height()));
+    let img = img.into_rgba8();
+    let (x, y) = (((w - img.width()) / 2) as usize, ((h - img.height()) / 2) as usize);
     let mut canvas = image::RgbaImage::new(w, h);
-    let at = |outer: u32, inner: u32| ((outer - inner) / 2) as i64;
-    image::imageops::overlay(&mut canvas, &img.to_rgba8(), at(w, img.width()), at(h, img.height()));
+    // whole rows at a time: imageops::overlay blends pixel by pixel, which
+    // on a transparent canvas gives the same picture at many times the cost
+    let (row, stride) = ((img.width() as usize * 4).max(4), w as usize * 4);
+    for (src, dst) in img.chunks_exact(row).zip(canvas.chunks_exact_mut(stride).skip(y)) {
+        dst[x * 4..x * 4 + row].copy_from_slice(src);
+    }
     image::DynamicImage::ImageRgba8(canvas)
 }
 
