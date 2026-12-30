@@ -342,7 +342,7 @@ pub struct App {
     /// Pending question; the next key answers it (shown on the status line).
     pub confirm: Option<Confirm>,
     /// First key of a two-key chord (dd, yy, gg).
-    pending: Option<char>,
+    pub pending: Option<char>,
     /// Vim-style jump list of cell ids (ids survive inserts and moves);
     /// `jump_at` == len means "at the newest position, not in the list".
     jumps: Vec<String>,

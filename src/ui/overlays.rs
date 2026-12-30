@@ -750,3 +750,71 @@ pub(super) fn draw_help(frame: &mut Frame, help: &mut crate::app::Help) {
         );
     }
 }
+
+/// Which-key style popup anchored to the bottom-right of `body` while a
+/// prefix key (`g`, `z`, `d`, `y`, `m`, `'`, `` ` ``) is pending.
+pub(super) fn draw_prefix_hint(frame: &mut Frame, app: &crate::app::App, body: Rect) {
+    let Some(prefix) = app.pending else {
+        return;
+    };
+    let (title, entries): (String, Vec<(String, String)>) = match prefix {
+        'g' => (
+            "prefix g".into(),
+            vec![("g".into(), "first / [N] cell".into()), ("l".into(), "line numbers".into())],
+        ),
+        'z' => (
+            "prefix z".into(),
+            vec![
+                ("t".into(), "scroll top".into()),
+                ("z".into(), "center cell".into()),
+                ("b".into(), "scroll bottom".into()),
+            ],
+        ),
+        'd' => ("prefix d".into(), vec![("d".into(), "delete cell".into())]),
+        'y' => ("prefix y".into(), vec![("y".into(), "yank cell".into())]),
+        'm' => ("prefix m".into(), vec![("a-z".into(), "set mark".into())]),
+        q @ ('\'' | '`') => {
+            let mut marks: Vec<(char, usize)> =
+                app.marks.keys().filter_map(|&k| app.mark_cell(k).map(|idx| (k, idx))).collect();
+            marks.sort_by_key(|(k, _)| *k);
+            let entries = if marks.is_empty() {
+                vec![("-".into(), "no marks set".into())]
+            } else {
+                marks
+                    .into_iter()
+                    .map(|(k, idx)| (k.to_string(), format!("cell {}", idx + 1)))
+                    .collect()
+            };
+            (format!("prefix {q}"), entries)
+        }
+        _ => return,
+    };
+
+    if entries.is_empty() || body.width < 12 || body.height < 4 {
+        return;
+    }
+
+    let key_style = Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD);
+    let text_style = Style::default();
+    let key_w = entries.iter().map(|(k, _)| k.width()).max().unwrap_or(1);
+    let lines: Vec<Line<'static>> = entries
+        .iter()
+        .map(|(k, d)| {
+            Line::from(vec![
+                Span::styled(format!("{k:<key_w$}"), key_style),
+                Span::styled(format!("  {d}"), text_style),
+            ])
+        })
+        .collect();
+
+    let hint = "Esc";
+    let content_w = lines.iter().map(Line::width).max().unwrap_or(0);
+    let chrome_w = title.width().max(hint.len()) + 2;
+    let w = ((content_w.max(chrome_w) + 4) as u16).min(body.width);
+    let h = ((lines.len() + 2) as u16).min(body.height);
+    let x = body.x + body.width.saturating_sub(w + 1);
+    let y = body.y + body.height.saturating_sub(h);
+    let area = Rect { x, y, width: w, height: h };
+    let inner = modal(frame, area, &title, hint);
+    frame.render_widget(Paragraph::new(lines), inner);
+}

@@ -33,7 +33,7 @@ pub use cache::{Rendered, is_latex_raw, notebook_language};
 pub use overlays::{COMPLETION_ROWS, HELP, scroll_window};
 use overlays::{
     centered, draw_completion, draw_debug, draw_help, draw_kernels, draw_logs, draw_pager,
-    draw_signature, draw_stdin,
+    draw_prefix_hint, draw_signature, draw_stdin,
 };
 pub use prepare::{Prepared, Preparer};
 
@@ -669,6 +669,15 @@ fn paint_overlays(
             frame.render_widget(SlicedImage::new(proto, pos), body);
         }
         None => {}
+    }
+    if app.pending.is_some()
+        && app.overlay.is_none()
+        && app.prompt.is_none()
+        && app.confirm.is_none()
+        && app.stdin_req.is_none()
+        && app.kernel_pick.is_none()
+    {
+        draw_prefix_hint(frame, app, body);
     }
     if let Some(p) = &app.prompt
         && p.kind == crate::app::PromptKind::Command

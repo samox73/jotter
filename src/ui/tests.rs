@@ -1293,3 +1293,27 @@ fn log_rows_hang_under_the_message() {
     assert_eq!(text(log_rows(&e, 5, 50, true)).len(), 1);
     assert!(text(log_rows(&e, 4, 30, false))[1].starts_with(|c: char| c != ' '));
 }
+
+#[test]
+fn prefix_hint_popup_shows_for_pending_prefix_keys() {
+    let mut nb = crate::notebook::Notebook::new_empty();
+    nb.cells[0].source = "x = 1".into();
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let path = std::env::temp_dir().join(format!("jotter-hint-{}.ipynb", std::process::id()));
+    std::fs::write(&path, serde_json::to_string(&nb).unwrap()).unwrap();
+    let mut app = crate::app::App::open(path.clone(), None, tx).unwrap();
+    std::fs::remove_file(&path).ok();
+
+    app.pending = Some('g');
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(80, 20)).unwrap();
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let screen = buffer_rows(&term).join("\n");
+    assert!(screen.contains("prefix g"), "{screen}");
+    assert!(screen.contains("line numbers"), "{screen}");
+
+    app.pending = Some('\'');
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let marks_screen = buffer_rows(&term).join("\n");
+    assert!(marks_screen.contains("prefix '"), "{marks_screen}");
+    assert!(marks_screen.contains("no marks set"), "{marks_screen}");
+}
