@@ -1293,3 +1293,25 @@ fn log_rows_hang_under_the_message() {
     assert_eq!(text(log_rows(&e, 5, 50, true)).len(), 1);
     assert!(text(log_rows(&e, 4, 30, false))[1].starts_with(|c: char| c != ' '));
 }
+
+#[test]
+fn active_cell_renders_inline_traceback_virtual_text() {
+    let mut nb = crate::notebook::Notebook::new_empty();
+    nb.cells[0].source = "a = 1\nb = missing_name".into();
+    nb.cells[0].outputs = Some(vec![serde_json::json!({
+        "output_type": "error",
+        "ename": "NameError",
+        "evalue": "name 'missing_name' is not defined",
+        "traceback": ["Cell In[1], line 2"]
+    })]);
+    let (tx, _rx) = tokio::sync::mpsc::unbounded_channel();
+    let path = std::env::temp_dir().join(format!("jotter-tb-{}.ipynb", std::process::id()));
+    std::fs::write(&path, serde_json::to_string(&nb).unwrap()).unwrap();
+    let mut app = crate::app::App::open(path.clone(), None, tx).unwrap();
+    std::fs::remove_file(&path).ok();
+
+    let mut term = ratatui::Terminal::new(ratatui::backend::TestBackend::new(90, 14)).unwrap();
+    term.draw(|f| draw(f, &mut app)).unwrap();
+    let screen = buffer_rows(&term).join("\n");
+    assert!(screen.contains("■ NameError: name 'missing_name'"), "{screen}");
+}

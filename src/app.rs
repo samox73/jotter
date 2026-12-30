@@ -21,6 +21,7 @@ use crate::{
 
 mod cellops;
 mod completion;
+mod diagnostics;
 mod edit;
 mod exec;
 mod keys;
@@ -32,6 +33,7 @@ pub(super) mod tests;
 
 use cellops::CellOp;
 pub use completion::Completion;
+pub use diagnostics::{DiagSeverity, Diagnostic};
 use persist::{expand_tilde, mtime};
 pub use signature::SigHelp;
 

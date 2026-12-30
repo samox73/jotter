@@ -383,6 +383,36 @@ fn layout(app: &mut App, area: Rect) -> FrameLayout {
     lay
 }
 
+fn append_diag_virtual_text(
+    row: &mut Line<'static>,
+    wrap: &Wrapped,
+    row_idx: usize,
+    src_rows: usize,
+    diags: &[crate::app::Diagnostic],
+    max_w: usize,
+) {
+    let line = wrap.origin[row_idx].line;
+    let is_last = row_idx + 1 >= src_rows || wrap.origin[row_idx + 1].line != line;
+    if !is_last {
+        return;
+    }
+    let mut matching = diags.iter().filter(|d| d.line == line);
+    let Some(first) = matching.next() else { return };
+    let extra = matching.count();
+    let (icon, style) = match first.severity {
+        crate::app::DiagSeverity::Error => ("■", ERROR_STYLE),
+    };
+    let room = max_w.saturating_sub(row.width());
+    if room >= 8 {
+        let msg =
+            if extra > 0 { format!("{} (+{extra})", first.message) } else { first.message.clone() };
+        let shown = overlays::fit(&msg, room.saturating_sub(4));
+        row.spans.push(Span::styled(format!("  {icon} {shown}"), style));
+    } else if room >= 3 {
+        row.spans.push(Span::styled(format!(" {icon}"), style));
+    }
+}
+
 /// The visible rows and their images; returns what each row belongs to
 /// (mouse hits).
 fn paint_cells(frame: &mut Frame, app: &App, lay: &FrameLayout) -> Vec<crate::app::Hit> {
@@ -444,6 +474,13 @@ fn paint_cells(frame: &mut Frame, app: &App, lay: &FrameLayout) -> Vec<crate::ap
             };
             let mut row = wrap.rows[b].clone();
             row.spans.insert(0, gutter_span(cell, pick(ci)));
+            if editing || cell.cell_type == "code" {
+                let diags = app.cell_diagnostics(ci);
+                if !diags.is_empty() {
+                    let src_rows = if editing { lay.editor_wrap.rows.len() } else { block.src_rows() };
+                    append_diag_virtual_text(&mut row, wrap, b, src_rows, &diags, body.width as usize);
+                }
+            }
             (row, kind)
         } else if local <= v.src + v.win_rows {
             let out_row = v.win_start + (local - 1 - v.src);
