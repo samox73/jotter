@@ -44,8 +44,30 @@ impl Rendered {
                 if t.starts_with("```") {
                     let lang = if lang.is_empty() { self.lang.as_str() } else { lang.as_str() };
                     let body = if est { Self::plain(buf) } else { self.highlight(buf, lang) };
-                    src_map.extend(i - body.len()..i); // fence body maps 1:1
-                    lines.extend(body);
+                    let bar = Style::new().fg(Color::DarkGray);
+                    let lbl_st = Style::new().fg(Color::Cyan).add_modifier(Modifier::BOLD);
+                    let max_w =
+                        body.iter().map(Line::width).max().unwrap_or(0).max(lang.len() + 4);
+                    let top_fill = max_w.saturating_sub(lang.len() + 1);
+                    let mut rendered = Vec::with_capacity(body.len() + 2);
+                    rendered.push(Line::from(vec![
+                        Span::styled("╭─ ", bar),
+                        Span::styled(lang.to_string(), lbl_st),
+                        Span::styled(format!(" {}╮", "─".repeat(top_fill)), bar),
+                    ]));
+                    let body_len = body.len();
+                    for mut row in body {
+                        let pad = max_w.saturating_sub(row.width());
+                        row.spans.insert(0, Span::styled("│ ", bar));
+                        row.spans.push(Span::styled(format!("{} │", " ".repeat(pad)), bar));
+                        rendered.push(row);
+                    }
+                    rendered.push(Line::styled(format!("╰{}╯", "─".repeat(max_w + 2)), bar));
+                    let open_src = i.saturating_sub(body_len + 1);
+                    src_map.push(open_src);
+                    src_map.extend(i - body_len..i); // fence body maps 1:1
+                    src_map.push(i);
+                    lines.extend(rendered);
                     fence = None;
                 } else {
                     buf.push_str(raw);
@@ -75,7 +97,7 @@ impl Rendered {
                 lines.extend(render_table(&table));
                 table.clear();
             }
-            if let Some((alt, src)) = parse_md_image(t) {
+            if let Some((alt, src)) = parse_md_image(t).or_else(|| parse_html_img(t)) {
                 match self.md_image(src, attachments, est) {
                     Some(entry) => self.push_image(entry, &mut lines, &mut images),
                     None => lines.push(Line::styled(
@@ -100,6 +122,22 @@ impl Rendered {
                 pad(&mut src_map, lines.len(), i);
                 continue;
             }
+            if t == "---" || t == "***" || t == "___" {
+                lines.push(Line::styled(
+                    "────────────────────────────────",
+                    Style::new().fg(Color::DarkGray),
+                ));
+                src_map.push(i);
+                continue;
+            }
+            if let Some(quote) = t.strip_prefix("> ").or_else(|| (t == ">").then_some("")) {
+                let mut line = self.md_line(quote, lines.len(), &mut images, est);
+                line.spans
+                    .insert(0, Span::styled("▎ ", Style::new().fg(Color::DarkGray)));
+                lines.push(line.style(Style::new().add_modifier(Modifier::ITALIC)));
+                src_map.push(i);
+                continue;
+            }
             if t.starts_with('#') {
                 let level = t.chars().take_while(|c| *c == '#').count();
                 let text = t.trim_start_matches('#').trim_start();
@@ -122,7 +160,13 @@ impl Rendered {
             let line_idx = lines.len();
             let line = self.md_line(raw, line_idx, &mut images, est);
             lines.push(line);
-            src_map.push(i);
+            for src in inline_md_images(raw) {
+                if let Some(entry) = self.md_image(&src, attachments, est) {
+                    self.push_image(entry, &mut lines, &mut images);
+                }
+            }
+            pad(&mut src_map, lines.len(), i);
+            continue;
         }
         if !table.is_empty() {
             src_map.extend(total - table.len()..total);
@@ -137,9 +181,11 @@ impl Rendered {
     }
 
     /// Load a markdown image: `attachment:name` from the cell's attachments,
-    /// otherwise a path relative to the notebook directory. No network.
+    /// `data:image/...;base64,...` inline data URI, or a local path (`~/...`,
+    /// absolute, or relative to the notebook directory). No network.
     fn md_image(&self, src: &str, attachments: Option<&Value>, est: bool) -> Option<InlineImage> {
         self.picker.as_ref()?;
+        let src = src.trim();
         if let Some(name) = src.strip_prefix("attachment:") {
             for v in attachments?.get(name)?.as_object()?.values() {
                 let Some(bytes) = b64_bytes(v) else { continue };
@@ -153,10 +199,33 @@ impl Rendered {
             }
             return None;
         }
+        if let Some(rest) = src.strip_prefix("data:image/") {
+            let (meta, payload) = rest.split_once(',')?;
+            if meta.contains(";base64") {
+                let val = Value::String(payload.to_string());
+                let bytes = b64_bytes(&val)?;
+                if meta.starts_with("svg+xml") {
+                    let svg = String::from_utf8(bytes).ok()?;
+                    if est {
+                        return self.sized(crate::latex::svg_px(&svg)?, false);
+                    }
+                    return self.image_entry(
+                        image::DynamicImage::ImageRgba8(crate::latex::render_svg(&svg)?),
+                        false,
+                    );
+                }
+                if est {
+                    return self.sized(bytes_px(&bytes)?, false);
+                }
+                let img = image::load_from_memory(&bytes).ok()?;
+                return self.image_entry(img, false);
+            }
+            return None;
+        }
         if src.starts_with("http://") || src.starts_with("https://") {
             return None; // alt-text fallback
         }
-        let path = self.dir.join(src);
+        let path = self.resolve_md_path(src);
         if path.extension().is_some_and(|e| e.eq_ignore_ascii_case("svg")) {
             let svg = std::fs::read_to_string(path).ok()?;
             if est {
@@ -171,6 +240,27 @@ impl Rendered {
             return self.sized(image::image_dimensions(path).ok()?, false);
         }
         self.image_entry(image::open(path).ok()?, false)
+    }
+
+    fn resolve_md_path(&self, src: &str) -> std::path::PathBuf {
+        let candidate = if let Some(rest) = src.strip_prefix("~/")
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            std::path::PathBuf::from(home).join(rest)
+        } else {
+            self.dir.join(src)
+        };
+        if candidate.exists() || !src.contains("%20") {
+            return candidate;
+        }
+        let decoded = src.replace("%20", " ");
+        if let Some(rest) = decoded.strip_prefix("~/")
+            && let Some(home) = std::env::var_os("HOME")
+        {
+            std::path::PathBuf::from(home).join(rest)
+        } else {
+            self.dir.join(decoded)
+        }
     }
 
     /// Inline markdown spans: bullets, `code`, $math$, [links](url),
@@ -191,18 +281,34 @@ impl Rendered {
         let mut col = 0usize; // display column (unicode width)
         let mut text = String::new();
         let raw = &raw.replace('\t', "    "); // rendered prose: tabs as spaces
-        let rest = match raw
+        let rest = if let Some(r) = raw.trim_start().strip_prefix("- [ ] ") {
+            let indent = raw.len() - raw.trim_start().len();
+            text.push_str(&" ".repeat(indent));
+            text.push_str("☐ ");
+            r
+        } else if let Some(r) = raw
             .trim_start()
-            .strip_prefix("- ")
-            .or_else(|| raw.trim_start().strip_prefix("* "))
+            .strip_prefix("- [x] ")
+            .or_else(|| raw.trim_start().strip_prefix("- [X] "))
         {
-            Some(rest) => {
-                let indent = raw.len() - raw.trim_start().len();
-                text.push_str(&" ".repeat(indent));
-                text.push_str("• ");
-                rest
+            let indent = raw.len() - raw.trim_start().len();
+            text.push_str(&" ".repeat(indent));
+            text.push_str("☑ ");
+            r
+        } else {
+            match raw
+                .trim_start()
+                .strip_prefix("- ")
+                .or_else(|| raw.trim_start().strip_prefix("* "))
+            {
+                Some(rest) => {
+                    let indent = raw.len() - raw.trim_start().len();
+                    text.push_str(&" ".repeat(indent));
+                    text.push_str("• ");
+                    rest
+                }
+                None => raw,
             }
-            None => raw,
         };
         let flush = |text: &mut String, spans: &mut Vec<Span<'static>>, col: &mut usize| {
             if !text.is_empty() {
@@ -379,11 +485,76 @@ fn take_link(chars: &mut std::iter::Peekable<std::str::Chars>) -> Result<(String
     Err(format!("[{label}]({url}"))
 }
 
-/// `![alt](src)` alone on a line -> (alt, src).
+/// Strip optional `<...>` angle brackets and `"title"`/`'title'` from a markdown link target.
+fn clean_md_target(raw: &str) -> &str {
+    let s = raw.trim();
+    if let Some(inner) = s.strip_prefix('<')
+        && let Some((path, _)) = inner.split_once('>')
+    {
+        return path.trim();
+    }
+    if let Some(idx) = s.find(['"', '\''])
+        && s[..idx].ends_with(char::is_whitespace)
+    {
+        return s[..idx].trim();
+    }
+    s
+}
+
+/// `![alt](src)` or `![alt](src "title")` alone on a line -> (alt, src).
 fn parse_md_image(t: &str) -> Option<(&str, &str)> {
     let (alt, rest) = t.strip_prefix("![")?.split_once("](")?;
-    let src = rest.strip_suffix(')')?;
-    (!src.contains(')') && !alt.contains(']')).then_some((alt, src))
+    let inner = rest.strip_suffix(')')?;
+    if alt.contains(']') || inner.contains(')') {
+        return None;
+    }
+    Some((alt, clean_md_target(inner)))
+}
+
+/// Single-line `<img ... src="..." ...>` (optionally inside `<p>`/`<div>`/`<center>`/`<a>`).
+fn parse_html_img(t: &str) -> Option<(&str, &str)> {
+    let lower = t.to_ascii_lowercase();
+    let img_at = lower.find("<img")?;
+    let after = &t[img_at..];
+    let close = after.find('>')?;
+    let tag = &after[..close];
+    let attr = |name: &str| -> Option<&str> {
+        let low = tag.to_ascii_lowercase();
+        for q in ['"', '\''] {
+            let pat = format!("{name}={q}");
+            if let Some(pos) = low.find(&pat) {
+                let start = pos + pat.len();
+                if let Some(end) = tag[start..].find(q) {
+                    return Some(&tag[start..start + end]);
+                }
+            }
+        }
+        None
+    };
+    let src = attr("src")?;
+    let alt = attr("alt").unwrap_or("");
+    Some((alt, src.trim()))
+}
+
+/// Extract target URLs from inline `![alt](url)` occurrences on a text line.
+fn inline_md_images(line: &str) -> Vec<String> {
+    let mut out = Vec::new();
+    let mut rest = line;
+    while let Some(pos) = rest.find("![") {
+        let after = &rest[pos + 2..];
+        let Some((alt, tail)) = after.split_once("](") else { break };
+        if alt.contains(']') {
+            rest = after;
+            continue;
+        }
+        let Some((target, next)) = tail.split_once(')') else { break };
+        let cleaned = clean_md_target(target);
+        if !cleaned.is_empty() {
+            out.push(cleaned.to_string());
+        }
+        rest = next;
+    }
+    out
 }
 
 /// Pipe table -> aligned rows; separator rows become rules, header goes bold.

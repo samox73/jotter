@@ -1293,3 +1293,51 @@ fn log_rows_hang_under_the_message() {
     assert_eq!(text(log_rows(&e, 5, 50, true)).len(), 1);
     assert!(text(log_rows(&e, 4, 30, false))[1].starts_with(|c: char| c != ' '));
 }
+
+#[test]
+fn markdown_renders_data_uri_title_and_html_images() {
+    use ratatui_image::picker::Picker;
+
+    let dir = std::env::temp_dir().join(format!("jotter-md-img-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).unwrap();
+    let img_path = dir.join("local shot.png");
+    std::fs::write(&img_path, base64::engine::general_purpose::STANDARD.decode(PNG).unwrap())
+        .unwrap();
+
+    let md = format!(
+        "![local](<local shot.png>)\n![titled](local%20shot.png \"cap\")\n<p align=\"center\"><img src=\"data:image/png;base64,{PNG}\" alt=\"inline\"/></p>\nBefore ![mid](local%20shot.png) after"
+    );
+    let cell =
+        Cell { cell_type: "markdown".into(), source: md, outputs: None, extra: Default::default() };
+    let nb = Notebook { cells: vec![cell], extra: Default::default(), header: None };
+    let mut rendered = Rendered::build(&nb, Some(Picker::halfblocks()), dir.clone());
+    rendered.width = 80;
+    let block = rendered.render_cell(&nb.cells[0], false, false);
+    assert_eq!(block.images.len(), 4, "all 4 markdown image variants should render");
+    assert!(block.images.iter().all(|im| im.proto.is_some()));
+    std::fs::remove_dir_all(&dir).ok();
+}
+
+#[test]
+fn markdown_renders_fenced_boxes_quotes_rules_and_tasks() {
+    let md = "```python\nx = 1\n```\n> quoted\n---\n- [ ] todo\n- [x] done";
+    let cell = Cell {
+        cell_type: "markdown".into(),
+        source: md.into(),
+        outputs: None,
+        extra: Default::default(),
+    };
+    let nb = Notebook { cells: vec![cell], extra: Default::default(), header: None };
+    let mut rendered = Rendered::build(&nb, None, Default::default());
+    rendered.width = 80;
+    let block = rendered.render_cell(&nb.cells[0], false, false);
+    let text: Vec<String> = block.lines.iter().map(Line::to_string).collect();
+    let joined = text.join("\n");
+    assert!(joined.contains("╭─ python"), "{joined}");
+    assert!(joined.contains("│ x = 1"), "{joined}");
+    assert!(joined.contains("╰───"), "{joined}");
+    assert!(joined.contains("▎ quoted"), "{joined}");
+    assert!(joined.contains("────"), "{joined}");
+    assert!(joined.contains("☐ todo"), "{joined}");
+    assert!(joined.contains("☑ done"), "{joined}");
+}
