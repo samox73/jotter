@@ -3,12 +3,45 @@
 //! transparent background + light foreground for dark terminals, and sized
 //! relative to the terminal's font height.
 
+use std::{
+    collections::HashMap,
+    sync::{Mutex, OnceLock},
+};
+
 use image::RgbaImage;
 use ratex_layout::{LayoutOptions, layout, to_display_list};
 use ratex_parser::parser::parse;
 use ratex_svg::{SvgOptions, render_to_svg};
 use ratex_types::{color::Color, math_style::MathStyle};
 use resvg::{tiny_skia, usvg};
+
+type MathCache = Mutex<HashMap<(String, u16, u16, bool), Option<RgbaImage>>>;
+
+static MATH_CACHE: OnceLock<MathCache> = OnceLock::new();
+
+fn cached_math(
+    latex: &str,
+    font_h: u16,
+    max_rows: u16,
+    display: bool,
+    compute: impl FnOnce() -> Option<RgbaImage>,
+) -> Option<RgbaImage> {
+    let cache = MATH_CACHE.get_or_init(|| Mutex::new(HashMap::new()));
+    let key = (latex.to_string(), font_h, max_rows, display);
+    if let Ok(guard) = cache.lock()
+        && let Some(hit) = guard.get(&key)
+    {
+        return hit.clone();
+    }
+    let res = compute();
+    if let Ok(mut guard) = cache.lock() {
+        if guard.len() >= 256 {
+            guard.clear();
+        }
+        guard.insert(key, res.clone());
+    }
+    res
+}
 
 /// SVG font size the layout is produced at; one "text line" of math ≈ this many px.
 const SVG_FONT_PX: f64 = 40.0;
@@ -29,9 +62,11 @@ fn fg() -> Color {
 /// rows, so leftover space splits evenly above and below.
 /// Returns None on any parse/render failure — callers fall back to text.
 pub fn render_math(latex: &str, font_h: u16) -> Option<RgbaImage> {
-    let max_rows = crate::config::get().max_math_rows.max(1) as f32;
-    let img = render_scaled(latex, font_h, MathStyle::Display, 1.4, max_rows, 4.0)?;
-    Some(center_in_rows(crop_rows(img)?, font_h as u32))
+    let max_rows_u16 = crate::config::get().max_math_rows.max(1);
+    cached_math(latex, font_h, max_rows_u16, true, || {
+        let img = render_scaled(latex, font_h, MathStyle::Display, 1.4, max_rows_u16 as f32, 4.0)?;
+        Some(center_in_rows(crop_rows(img)?, font_h as u32))
+    })
 }
 
 /// Crop to the rows that have visible pixels (None if nothing is visible).
@@ -68,6 +103,10 @@ const INLINE_FIT: f32 = 0.96;
 /// shrinks, and just by what it needs. Width is cropped to the visible ink,
 /// so column reservation stays tight.
 pub fn render_inline(latex: &str, font_h: u16) -> Option<RgbaImage> {
+    cached_math(latex, font_h, 0, false, || render_inline_uncached(latex, font_h))
+}
+
+fn render_inline_uncached(latex: &str, font_h: u16) -> Option<RgbaImage> {
     let (tree, height_em, depth_em) = svg_tree(latex, MathStyle::Text, 0.0)?;
     let row = font_h as f32;
     let baseline = INLINE_BASELINE_ROWS * row;
@@ -125,18 +164,26 @@ pub fn svg_px(svg: &str) -> Option<(u32, u32)> {
     Some((size.width().ceil().max(1.0) as u32, size.height().ceil().max(1.0) as u32))
 }
 
+fn fontdb() -> &'static std::sync::Arc<usvg::fontdb::Database> {
+    use std::sync::{Arc, OnceLock};
+    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
+    FONTS.get_or_init(|| {
+        let mut db = usvg::fontdb::Database::new();
+        db.load_system_fonts();
+        Arc::new(db)
+    })
+}
+
+/// Pre-load system fonts for SVG rendering off the UI thread.
+pub fn warmup_fonts() {
+    let _ = fontdb();
+}
+
 /// Render an SVG document at its intrinsic size (image/svg+xml outputs,
 /// markdown images). System fonts are loaded once for `<text>` elements
 /// (matplotlib defaults to paths, but not everyone does).
 pub fn render_svg(svg: &str) -> Option<RgbaImage> {
-    use std::sync::{Arc, OnceLock};
-    static FONTS: OnceLock<Arc<usvg::fontdb::Database>> = OnceLock::new();
-    let fontdb = FONTS.get_or_init(|| {
-        let mut db = usvg::fontdb::Database::new();
-        db.load_system_fonts();
-        Arc::new(db)
-    });
-    let opt = usvg::Options { fontdb: fontdb.clone(), ..Default::default() };
+    let opt = usvg::Options { fontdb: fontdb().clone(), ..Default::default() };
     let tree = usvg::Tree::from_str(svg, &opt).ok()?;
     let (w, h) =
         (tree.size().width().ceil().max(1.0) as u32, tree.size().height().ceil().max(1.0) as u32);

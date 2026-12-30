@@ -31,10 +31,13 @@ use crate::editor::{Editor, Mode as EdMode, Outcome};
 /// Per-key RPC budget. A local pipe answers in ~100 µs; hitting this means
 /// nvim sits in a blocking prompt (hit-enter) or is replaying a long macro —
 /// we keep the last known state and resync on the next key.
-const KEY: Duration = Duration::from_millis(250);
+const KEY: Duration = Duration::from_millis(400);
 /// Startup budget: a user config (plugin manager, ...) loads before the
-/// first request is answered.
+/// first request is answered (runs on a background thread).
 const SETUP: Duration = Duration::from_secs(10);
+/// Cell-open budget on the UI thread: keeps a slow user hook from freezing
+/// the UI for the full startup budget.
+const OPEN: Duration = Duration::from_millis(1500);
 
 /// Editor mode, coarse enough for rendering (chip, cursor shape, selection).
 #[derive(Clone, Copy, PartialEq, Debug)]
@@ -307,14 +310,23 @@ impl Rpc {
         // UI-only plugins (`if vim.g.jotter then ... end`). -u NONE also
         // skips nvim's default `filetype plugin indent on`; without it a
         // cell's filetype loads no ftplugin (no commentstring for `gcc`).
-        let init: &[&str] = if user_config {
-            &["--cmd", "let g:jotter = 1"]
+        // Disable remote-plugin providers (python3/node/ruby/perl): otherwise
+        // ftplugin/python.vim's `has('python3')` probes python3 synchronously
+        // (~200+ ms) on the first Python cell entry.
+        const NO_PROVIDERS: &str = "let g:loaded_python3_provider = 0 | let g:loaded_python_provider = 0 | let g:loaded_ruby_provider = 0 | let g:loaded_perl_provider = 0 | let g:loaded_node_provider = 0";
+        let init: Vec<String> = if user_config {
+            vec!["--cmd".into(), format!("let g:jotter = 1 | {NO_PROVIDERS}")]
         } else {
-            &["-u", "NONE", "--cmd", "filetype plugin indent on"]
+            vec![
+                "-u".into(),
+                "NONE".into(),
+                "--cmd".into(),
+                format!("filetype plugin indent on | {NO_PROVIDERS}"),
+            ]
         };
         let mut child = Command::new("nvim")
             .args(["--embed", "--headless", "-i", "NONE", "-n"])
-            .args(init)
+            .args(&init)
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::null())
@@ -443,11 +455,16 @@ impl NvimSession {
              nnoremap ZZ <Cmd>JotterWq<CR>\n\
              nnoremap ZQ <Cmd>JotterQ!<CR>\n"
         );
-        // jotter never draws nvim's highlighting, yet a treesitter highlighter
-        // (started by 0.12's markdown ftplugin, or the user's FileType hooks)
-        // compiles its queries up front — ~300 ms for markdown's latex
-        // injection. Parsers stay usable on demand (textobjects, indent).
-        setup += "lua vim.treesitter.start = function() end\n";
+        // jotter never draws nvim's highlighting or LSP/UI chrome (jotter owns
+        // kernel completions/signature help), yet a treesitter highlighter,
+        // LSP client, or headless completion plugin attached to `jotter://`
+        // buffers compiles queries or spawns servers on FileType/InsertEnter.
+        setup += "lua vim.o.laststatus = 0; vim.o.showtabline = 0; vim.treesitter.start = function() end; if vim.lsp then vim.lsp.start = function() return nil end; vim.lsp.buf_attach_client = function() return false end; if vim.lsp.enable then vim.lsp.enable = function() end end end; if vim.diagnostic then pcall(vim.diagnostic.enable, false) end; pcall(function() require('cmp').setup({ enabled = false }) end)\n";
+        if user_config {
+            // Warm up common cell filetypes and InsertEnter in the background
+            // spawn thread so lazy plugins load off the UI thread before cell entry.
+            setup += "lua do local b = vim.api.nvim_create_buf(false, true); local orig = vim.api.nvim_get_current_buf(); pcall(vim.api.nvim_set_current_buf, b); pcall(function() vim.bo[b].filetype = 'python' end); pcall(function() vim.bo[b].filetype = 'markdown' end); pcall(vim.cmd, 'doautocmd InsertEnter'); pcall(vim.cmd, 'stopinsert'); pcall(vim.api.nvim_set_current_buf, orig); pcall(vim.cmd, 'bwipeout! ' .. b); for _, w in ipairs(vim.api.nvim_list_wins()) do if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_config(w).relative ~= '' then pcall(vim.api.nvim_win_close, w, true) end end; pcall(vim.cmd, 'silent! only!'); vim.v.errmsg = '' end\n";
+        }
         if !user_config {
             // not every ftplugin sets these: Tab must still insert spaces
             // (a literal \t is an IndentationError waiting to happen)
@@ -518,83 +535,87 @@ pcall(vim.cmd, 'silent! only!')
 if vim.api.nvim_get_current_buf() ~= buf then pcall(vim.api.nvim_set_current_buf, buf) end
 "#;
 
+const OPEN_CELL: &str = r#"
+local buf, key, lines, ft = ...
+pcall(vim.cmd, 'stopinsert')
+for _, w in ipairs(vim.api.nvim_list_wins()) do
+  if vim.api.nvim_win_is_valid(w) and vim.api.nvim_win_get_config(w).relative ~= '' then
+    pcall(vim.api.nvim_win_close, w, true)
+  end
+end
+pcall(vim.cmd, 'silent! only!')
+if type(buf) == 'number' and vim.api.nvim_buf_is_valid(buf) then
+  vim.api.nvim_set_current_buf(buf)
+  local cur = vim.api.nvim_buf_get_lines(buf, 0, -1, false)
+  local differs = #cur ~= #lines
+  if not differs then
+    for i = 1, #lines do
+      if cur[i] ~= lines[i] then differs = true; break end
+    end
+  end
+  if differs then
+    vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+    vim.bo[buf].modified = false
+  end
+else
+  buf = vim.api.nvim_create_buf(false, false)
+  vim.api.nvim_set_current_buf(buf)
+  vim.api.nvim_buf_set_name(buf, 'jotter://' .. key)
+  vim.bo[buf].buftype = 'acwrite'
+  vim.bo[buf].undolevels = -1
+  if ft ~= '' then
+    vim.bo[buf].filetype = ft
+  end
+  vim.api.nvim_buf_set_lines(buf, 0, -1, false, lines)
+  vim.cmd('setlocal undolevels< nomodified')
+end
+vim.b[buf].completion = false
+vim.wo.wrap = false
+vim.wo.foldmethod = 'manual'
+vim.wo.signcolumn = 'no'
+vim.wo.statuscolumn = ''
+vim.wo.winbar = ''
+return { buf, vim.fn.bufnr('%') }
+"#;
+
 impl NvimCell {
     /// Switch the session to this cell's buffer, creating it on first edit —
     /// per-cell buffers keep undo history and marks across cell switches.
     /// `filetype`: cell language ("python", "markdown", ...) so ftplugins,
     /// indent rules, and filetype-specific user settings apply.
     pub fn open(
-        mut session: NvimSession,
+        session: NvimSession,
         cell_key: &str,
         source: &str,
         filetype: &str,
     ) -> Result<Self> {
-        // the first buffer of a filetype runs FileType autocmds and compiles
-        // treesitter queries (markdown + injections: ~300 ms) — not a hang
-        session.budget = SETUP;
+        Self::open_mode(session, cell_key, source, filetype, false)
+    }
+
+    /// Like `open`, optionally entering insert mode in the same batch.
+    pub fn open_mode(
+        mut session: NvimSession,
+        cell_key: &str,
+        source: &str,
+        filetype: &str,
+        insert: bool,
+    ) -> Result<Self> {
+        session.budget = OPEN;
         let src_lines: Vec<Value> = source.split('\n').map(Value::from).collect();
-        let existing = match session.buffers.get(cell_key).cloned() {
-            Some(b) => session
-                .req("nvim_buf_is_valid", vec![b.clone()])?
-                .as_bool()
-                .unwrap_or(false)
-                .then_some(b),
-            None => None,
-        };
-        match existing {
-            Some(buf) => {
-                session.req("nvim_set_current_buf", vec![buf.clone()])?;
-                // buffer tracks the cell (external edit, reload); skip when
-                // equal so cursor/marks stay exactly put
-                let cur = session.req(
-                    "nvim_buf_get_lines",
-                    vec![buf.clone(), 0.into(), (-1).into(), false.into()],
-                )?;
-                let differs = cur.as_array().is_none_or(|a| {
-                    a.len() != src_lines.len() || a.iter().zip(&src_lines).any(|(x, y)| x != y)
-                });
-                if differs {
-                    session.req(
-                        "nvim_buf_set_lines",
-                        vec![buf, 0.into(), (-1).into(), false.into(), Value::Array(src_lines)],
-                    )?;
-                    session.cmd("setlocal nomodified")?;
-                }
-            }
-            None => {
-                let buf = session.req("nvim_create_buf", vec![false.into(), false.into()])?;
-                session.req("nvim_set_current_buf", vec![buf.clone()])?;
-                session.req(
-                    "nvim_buf_set_name",
-                    vec![buf.clone(), format!("jotter://{cell_key}").into()],
-                )?;
-                // acwrite: :w fires our BufWriteCmd hook instead of hitting
-                // disk; undolevels=-1 keeps the initial fill out of undo
-                // history (u must not empty a freshly opened cell)
-                session.cmd("setlocal buftype=acwrite undolevels=-1")?;
-                // filetype fires FileType autocmds (ftplugins, user config);
-                // alphanumerics only, it goes through an Ex command
-                let ft: String = filetype.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
-                if !ft.is_empty() {
-                    session.cmd(&format!("setlocal filetype={ft}"))?;
-                }
-                session.req(
-                    "nvim_buf_set_lines",
-                    vec![buf.clone(), 0.into(), (-1).into(), false.into(), Value::Array(src_lines)],
-                )?;
-                session.cmd("setlocal undolevels< nomodified")?;
-                session.buffers.insert(cell_key.into(), buf);
-            }
-        }
-        // nvim would wrap at its own headless 80 columns, not where jotter
-        // draws the breaks: gj/gk (a common j/k remap) would then move inside
-        // a long line. Unwrapped, they are plain j/k. Set per open, after the
-        // FileType autocmds, since 'wrap' is window-local per buffer.
-        session.cmd("setlocal nowrap")?;
-        let bufnr = session
-            .req("nvim_eval", vec!["bufnr('%')".into()])?
-            .as_u64()
-            .ok_or_else(|| anyhow!("bad bufnr reply"))?;
+        let ft: String = filetype.chars().filter(|c| c.is_ascii_alphanumeric()).collect();
+        let existing = session.buffers.get(cell_key).cloned().unwrap_or(Value::Nil);
+        let reply = session.req(
+            "nvim_exec_lua",
+            vec![
+                OPEN_CELL.into(),
+                Value::Array(vec![existing, cell_key.into(), Value::Array(src_lines), ft.into()]),
+            ],
+        )?;
+        let pair = reply.as_array().ok_or_else(|| anyhow!("bad open reply"))?;
+        let buf = pair.first().cloned().ok_or_else(|| anyhow!("missing buf handle"))?;
+        let bufnr =
+            pair.get(1).and_then(|v| v.as_u64()).ok_or_else(|| anyhow!("bad bufnr reply"))?;
+        session.buffers.insert(cell_key.into(), buf);
         let mut cell = Self {
             session,
             lines: vec![String::new()],
@@ -605,8 +626,9 @@ impl NvimCell {
             bufnr,
             notice: None,
         };
-        // normalize whatever mode the previous cell edit left behind
-        cell.feed("<Esc>")?;
+        // normalize whatever mode the previous cell edit left behind (and
+        // enter insert mode in the same round-trip when requested)
+        cell.feed(if insert { "<Esc>i" } else { "<Esc>" })?;
         cell.session.budget = KEY;
         Ok(cell)
     }

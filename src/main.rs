@@ -148,6 +148,9 @@ async fn main() -> Result<()> {
     if let Some(warning) = config_warning {
         app.message = Some(warning);
     }
+    if !args.no_images {
+        std::thread::spawn(latex::warmup_fonts);
+    }
 
     let mut terminal = ratatui::init(); // installs a panic hook that restores the terminal
     // The alternate screen may still hold a killed session's frame (kill -9
