@@ -105,6 +105,89 @@ pub(super) fn splice(source: &str, start: usize, end: usize, text: &str) -> (Str
     (format!("{head}{text}{tail}"), start + text.chars().count())
 }
 
+fn char_eq_fold(a: char, b: char) -> bool {
+    if a.is_ascii() && b.is_ascii() {
+        a.eq_ignore_ascii_case(&b)
+    } else {
+        a.to_lowercase().eq(b.to_lowercase())
+    }
+}
+
+/// Fuzzy subsequence match of `query` against `candidate`. Returns
+/// `(score, matched_char_indices)` ordered prefix > boundary > substring > subsequence.
+pub fn fuzzy_match(query: &str, candidate: &str) -> Option<(i32, Vec<usize>)> {
+    let q: Vec<char> = query.chars().collect();
+    if q.is_empty() {
+        return Some((0, Vec::new()));
+    }
+    let cand: Vec<char> = candidate.chars().collect();
+    if q.len() > cand.len() {
+        return None;
+    }
+    let is_boundary = |i: usize| {
+        i == 0 || cand[i - 1] == '_' || (cand[i].is_uppercase() && !cand[i - 1].is_uppercase())
+    };
+    let mut best_contig: Option<(i32, usize)> = None;
+    for start in 0..=cand.len() - q.len() {
+        if (0..q.len()).all(|j| char_eq_fold(cand[start + j], q[j])) {
+            let exact_case = (0..q.len()).all(|j| cand[start + j] == q[j]);
+            let tier = if start == 0 {
+                30_000
+            } else if is_boundary(start) {
+                22_000 - (start as i32) * 4
+            } else {
+                20_000 - (start as i32) * 4
+            };
+            let score = tier + if exact_case { 200 } else { 0 };
+            if best_contig.is_none_or(|(bs, _)| score > bs) {
+                best_contig = Some((score, start));
+            }
+            if start == 0 && exact_case {
+                break;
+            }
+        }
+    }
+    if let Some((score, start)) = best_contig {
+        return Some((score, (start..start + q.len()).collect()));
+    }
+    let mut indices = Vec::with_capacity(q.len());
+    let mut qi = 0;
+    let mut exact_case = true;
+    for (ci, &cc) in cand.iter().enumerate() {
+        if char_eq_fold(cc, q[qi]) {
+            if cc != q[qi] {
+                exact_case = false;
+            }
+            indices.push(ci);
+            qi += 1;
+            if qi == q.len() {
+                break;
+            }
+        }
+    }
+    if qi < q.len() {
+        return None;
+    }
+    let mut score = 10_000 - (indices[0] as i32) * 4;
+    for (pos, &idx) in indices.iter().enumerate() {
+        if is_boundary(idx) {
+            score += 50;
+        }
+        if pos > 0 {
+            let gap = idx - indices[pos - 1] - 1;
+            if gap == 0 {
+                score += 20;
+            } else {
+                score -= (gap as i32) * 8;
+            }
+        }
+    }
+    if exact_case {
+        score += 200;
+    }
+    Some((score, indices))
+}
+
 /// (kind, detail) from IPython inspect text (ANSI-colored sections like
 /// `Signature:`, `Type:`): the signature from its `(` for callables, else
 /// the type name.
@@ -431,7 +514,19 @@ impl App {
             return;
         }
         let typed: String = source.chars().skip(c.start).take(cur - c.start).collect();
-        c.items = c.all.iter().filter(|m| m.text.starts_with(&typed)).cloned().collect();
+        let query = typed.trim_start_matches('.');
+        if query.is_empty() {
+            c.items = c.all.clone();
+        } else {
+            let mut scored: Vec<(i32, usize)> = c
+                .all
+                .iter()
+                .enumerate()
+                .filter_map(|(i, m)| fuzzy_match(query, m.label()).map(|(s, _)| (s, i)))
+                .collect();
+            scored.sort_by_key(|a| std::cmp::Reverse(a.0));
+            c.items = scored.into_iter().map(|(_, i)| c.all[i].clone()).collect();
+        }
         if c.items.is_empty() {
             self.completion = None;
         } else {
@@ -819,5 +914,49 @@ mod tests {
             assert!(!wants_dot_completion(no), "{no}");
         }
         assert!(wants_dot_completion("s = 'a'; np."), "string closed before");
+    }
+
+    #[test]
+    fn fuzzy_match_ranks_and_highlights_matched_characters() {
+        assert_eq!(fuzzy_match("re", "require").unwrap().1, vec![0, 1]);
+        assert_eq!(fuzzy_match("re", "prepend").unwrap().1, vec![1, 2]);
+        assert_eq!(fuzzy_match("re", "forline~").unwrap().1, vec![2, 6]);
+        assert!(fuzzy_match("re", "xyz").is_none());
+
+        let mut app = one_cell_app("fuzzy");
+        app.notebook.cells[0].source = "r".into();
+        app.open_editor(false);
+        app.editor.as_mut().unwrap().append_end();
+        app.completion = Some(Completion {
+            request: "qf".into(),
+            source: "r".into(),
+            all: Vec::new(),
+            items: Vec::new(),
+            sel: 0,
+            start: 0,
+            end: 1,
+            explicit: false,
+            asked: Instant::now(),
+            at: 1,
+            replied: false,
+            jedi_retry: false,
+            top: 0,
+            detail_reqs: HashMap::new(),
+        });
+        app.apply_kernel_event(Event::Complete {
+            parent: "qf".into(),
+            matches: vec![
+                "forline~".into(),
+                "prepend".into(),
+                "repo".into(),
+                "require".into(),
+                "lreq~".into(),
+            ],
+            start: 0,
+            types: HashMap::new(),
+        });
+        // Typing `e` narrows/re-ranks: prefix `re...` > substring `...re...` > subsequence `r...e`
+        app.on_key(key('e'));
+        assert_eq!(labels(&app), ["repo", "require", "prepend", "lreq~", "forline~"]);
     }
 }

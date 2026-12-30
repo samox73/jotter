@@ -322,16 +322,53 @@ pub(super) fn draw_signature(
 /// Completion popup (nvim-cmp style): a borderless panel under the cursor
 /// (above it when there's no room), text column aligned with the token
 /// being completed, columns name · kind · signature, and a scrollbar.
-/// `typed_w`: display width typed since the token start.
+#[allow(clippy::too_many_arguments)]
+fn push_fuzzy_label<'a>(
+    spans: &mut Vec<Span<'a>>,
+    label: &str,
+    fitted: &str,
+    name_w: usize,
+    query: &str,
+    normal: Style,
+    hot: Style,
+) {
+    let matched: Vec<usize> = if query.is_empty() {
+        Vec::new()
+    } else {
+        crate::app::fuzzy_match(query, label).map_or_else(Vec::new, |(_, idxs)| idxs)
+    };
+    let truncated = fitted != label;
+    let total_chars = fitted.chars().count();
+    let mut run = String::new();
+    let mut run_hot = false;
+    for (idx, ch) in fitted.chars().enumerate() {
+        let is_hot = !(truncated && idx + 1 == total_chars) && matched.binary_search(&idx).is_ok();
+        if !run.is_empty() && is_hot != run_hot {
+            spans.push(Span::styled(std::mem::take(&mut run), if run_hot { hot } else { normal }));
+        }
+        run_hot = is_hot;
+        run.push(ch);
+    }
+    if !run.is_empty() {
+        spans.push(Span::styled(run, if run_hot { hot } else { normal }));
+    }
+    let pad = name_w.saturating_sub(fitted.width());
+    if pad > 0 {
+        spans.push(Span::styled(" ".repeat(pad), normal));
+    }
+}
+
+/// `typed_query`: text typed since the token start.
 pub(super) fn draw_completion(
     frame: &mut Frame,
     c: &mut crate::app::Completion,
     (cx, cy): (u16, u16),
-    typed_w: u16,
+    typed_query: &str,
     body: Rect,
     panel: &Panel,
 ) {
     const MAX_NAME: usize = 36;
+    let typed_w = typed_query.width() as u16;
     let below = (body.y + body.height).saturating_sub(cy + 1) as usize;
     let above = cy.saturating_sub(body.y) as usize;
     let room = below.max(above);
@@ -367,15 +404,13 @@ pub(super) fn draw_completion(
             let bg = if i == c.sel { panel.sel } else { panel.bg };
             let base = Style::new().bg(bg);
             let (kind, kind_color) = kind_label(&item.kind);
-            let name = fit(item.label(), name_w);
-            let mut spans = vec![
-                Span::styled(" ", base),
-                Span::styled(
-                    format!("{name:<name_w$}"),
-                    if i == c.sel { base.add_modifier(Modifier::BOLD) } else { base },
-                ),
-                Span::styled(format!("  {kind:<kind_w$}"), base.fg(kind_color)),
-            ];
+            let label = item.label();
+            let name = fit(label, name_w);
+            let name_st = if i == c.sel { base.add_modifier(Modifier::BOLD) } else { base };
+            let hot_st = name_st.fg(Color::Cyan).add_modifier(Modifier::BOLD);
+            let mut spans = vec![Span::styled(" ", base)];
+            push_fuzzy_label(&mut spans, label, &name, name_w, typed_query, name_st, hot_st);
+            spans.push(Span::styled(format!("  {kind:<kind_w$}"), base.fg(kind_color)));
             if detail_w > 0 {
                 let d = fit(&item.detail, detail_room);
                 spans.push(Span::styled(

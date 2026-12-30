@@ -627,8 +627,7 @@ fn paint_overlays(
         let (start, end) = c.span();
         let typed: String =
             lay.editor_src.chars().skip(start).take(end.saturating_sub(start)).collect();
-        let typed_w = typed.trim_start_matches('.').width() as u16;
-        draw_completion(frame, c, at, typed_w, body, &app.rendered.panel());
+        draw_completion(frame, c, at, typed.trim_start_matches('.'), body, &app.rendered.panel());
     }
     // signature help: under the line, or above it while completion has the
     // space below (nvim-style)

@@ -31,7 +31,7 @@ mod signature;
 pub(super) mod tests;
 
 use cellops::CellOp;
-pub use completion::Completion;
+pub use completion::{Completion, fuzzy_match};
 use persist::{expand_tilde, mtime};
 pub use signature::SigHelp;
 
